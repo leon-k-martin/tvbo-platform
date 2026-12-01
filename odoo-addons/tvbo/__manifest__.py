@@ -29,7 +29,6 @@
         'views/menus.xml',
         'views/publication_review_views.xml',
         'views/literature_views.xml',
-        'views/document_parser_templates.xml',
         'views/ontology_templates.xml'
     ],
     # Brands every Odoo-rendered surface — website, backend and PDF reports alike.
