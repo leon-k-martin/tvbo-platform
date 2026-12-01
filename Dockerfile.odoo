@@ -84,6 +84,13 @@ ARG TVBO_VERSION
 ARG CACHE_BUST
 RUN uv pip install --reinstall typing-extensions holidays "rdflib>=7" pybtex "tvbo${TVBO_VERSION:+==$TVBO_VERSION}"
 
+# Re-run on every build (after CACHE_BUST) to take Ubuntu security updates, and drop end-of-life Node 18, which Odoo uses only for rtlcss (right-to-left CSS) and lessc (.less assets, none in Odoo 19 or tvbo).
+RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/rtlcss \
+    && apt-get purge -y --auto-remove nodejs \
+    && apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
+    && rm -rf /var/lib/apt/lists/*
+
 # Copy the hand-written addon sources (schema_models.py / ir.model.access.csv are
 # excluded via .dockerignore — they are supplied by the generator below).
 COPY odoo-addons /mnt/extra-addons
