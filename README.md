@@ -23,7 +23,7 @@ TVB-O Platform consists of three Docker services communicating via APIs.
 
 | Service | Image | Port | Purpose |
 |---------|-------|------|---------|
-| tvbo-odoo | [`ghcr.io/leon-k-martin/tvbo-platform`](https://github.com/leon-k-martin/tvbo-platform/pkgs/container/tvbo-platform) | 8169 | Web UI, KG Browser |
+| tvbo-odoo | [`ghcr.io/virtual-twin/tvbo-platform`](https://github.com/virtual-twin/tvbo-platform/pkgs/container/tvbo-platform) | 8169 | Web UI, KG Browser |
 | tvbo | [`ghcr.io/virtual-twin/tvbo`](https://github.com/virtual-twin/tvbo/pkgs/container/tvbo) | 8000 | API, Simulations, Jupyter |
 | tvbo-db | `postgres:17` | 5432 | Database |
 
@@ -75,7 +75,7 @@ Both repos use GitHub Actions to build multi-platform images (amd64 + arm64).
 | Repo | Workflow | Pushes to |
 |------|----------|-----------|
 | [virtual-twin/tvbo](https://github.com/virtual-twin/tvbo) | [docker.yml](https://github.com/virtual-twin/tvbo/actions/workflows/docker.yml) | `ghcr.io/virtual-twin/tvbo` |
-| [leon-k-martin/tvbo-platform](https://github.com/leon-k-martin/tvbo-platform) | [docker.yml](https://github.com/leon-k-martin/tvbo-platform/actions/workflows/docker.yml) | `ghcr.io/leon-k-martin/tvbo-platform` |
+| [virtual-twin/tvbo-platform](https://github.com/virtual-twin/tvbo-platform) | [docker.yml](https://github.com/virtual-twin/tvbo-platform/actions/workflows/docker.yml) | `ghcr.io/virtual-twin/tvbo-platform` |
 
 ## API Endpoints (tvbo)
 

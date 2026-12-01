@@ -87,7 +87,7 @@ spec:
         - name: github-credentials
       containers:
         - name: tvbo-odoo
-          image: ghcr.io/leon-k-martin/tvbo-platform:main
+          image: ghcr.io/virtual-twin/tvbo-platform:main
           imagePullPolicy: Always
           ports: [{containerPort: 8069}]
           env:

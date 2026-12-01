@@ -135,7 +135,7 @@ deploy-job:
             echo "✗ IMAGE GATE FAILED: the pod restarted onto the SAME digest, so this deploy shipped nothing."
             echo "  digest: $IMG_AFTER"
             echo "  The :main tag has not moved. Check that the GitHub Actions build for this commit"
-            echo "  finished and pushed ghcr.io/leon-k-martin/tvbo-platform:main BEFORE running this job."
+            echo "  finished and pushed ghcr.io/virtual-twin/tvbo-platform:main BEFORE running this job."
             echo "  For an intentional restart (RESET_DB only), re-run with ALLOW_SAME_IMAGE=true."
             IMG_RC=1
           fi
