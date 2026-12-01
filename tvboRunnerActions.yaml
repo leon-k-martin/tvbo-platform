@@ -43,6 +43,8 @@ spec:
     metadata:
       labels:
         app: tvbo-odoo
+      annotations:
+        tvbo/deploy-job: "set by the deploy job"
     spec:
       imagePullSecrets:
         - name: github-credentials
@@ -64,6 +66,8 @@ spec:
             - {name: PASSWORD, value: odoo} # dont worry we can make this a secret later :)
             - {name: TVBO_API_URL, value: http://tvbo-api:8000}
             - {name: TVBO_UPGRADE, value: "1"}
+            # The deploy job drops the database itself when asked; false here means a pod restart never resets it.
+            - {name: RESET_DB, value: "false"}
             - {name: TVBO_PUBLIC_URL, value: https://tvbo.charite.de}
             - {name: PYTHONFAULTHANDLER, value: "1"}
             - {name: PYTHONUNBUFFERED, value: "1"}

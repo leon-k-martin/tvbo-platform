@@ -1,10 +1,7 @@
 variables:
   RESET_DB:
     value: "false"
-    description: "Set to 'true' to DROP and recreate the Odoo database before upgrading. ⚠️ DESTRUCTIVE."
-  ALLOW_SAME_IMAGE:
-    value: "false"
-    description: "Set to 'true' to allow a rollout that re-pulls the same image digest (e.g. a RESET_DB-only restart). Otherwise a no-op deploy fails the job."
+    description: "Set to 'true' to DROP the Odoo database once, before this deploy, so it is created again from scratch. ⚠️ DESTRUCTIVE."
 
 deploy-job:
   stage: deploy
@@ -16,7 +13,26 @@ deploy-job:
     - odoomoduleupdate
   script:
     - export KUBECONFIG=/home/gitlab-runner/kubeconfig.yaml
-    - kubectl apply -f tvboRunnerActions.yaml
+    - |
+        # Wait up to 25 minutes for GitHub to publish the image built from this commit; the repository is read from the manifest's :main image.
+        IMAGE_REPO=$(sed -nE 's#^[[:space:]]*image: (ghcr\.io/[^:]+):main.*#\1#p' tvboRunnerActions.yaml)
+        [ -n "$IMAGE_REPO" ] || { echo "✗ tvboRunnerActions.yaml has no ghcr.io/...:main image to deploy"; exit 1; }
+        REPO_PATH=${IMAGE_REPO#ghcr.io/}
+        for i in $(seq 1 50); do
+          TOKEN=$(curl -fsS --max-time 20 "https://ghcr.io/token?scope=repository:${REPO_PATH}:pull" | sed -nE 's/.*"token":"([^"]+)".*/\1/p') || TOKEN=
+          if curl -fs --max-time 20 -o /dev/null -I -H "Authorization: Bearer $TOKEN" \
+              -H "Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.docker.distribution.manifest.v2+json" \
+              "https://ghcr.io/v2/${REPO_PATH}/manifests/${CI_COMMIT_SHA}"; then
+            echo "✓ ${IMAGE_REPO}:${CI_COMMIT_SHA} is published"
+            break
+          fi
+          if [ "$i" = 50 ]; then
+            echo "✗ ${IMAGE_REPO}:${CI_COMMIT_SHA} was not published within 25 minutes; check the GitHub Docker build for this commit."
+            exit 1
+          fi
+          echo "waiting for the GitHub build of ${CI_COMMIT_SHA} ($i/50)"
+          sleep 30
+        done
     - |
         # ADMIN_PASSWORD belongs in Settings > CI/CD > Variables (masked, protected); when set, it replaces the secret the pod reads as the website admin's password.
         if [ -n "${ADMIN_PASSWORD:-}" ]; then
@@ -24,15 +40,17 @@ deploy-job:
           echo "admin password secret updated"
         fi
     - |
-        # Always re-set, so toggling RESET_DB between runs takes effect deterministically.
-        kubectl set env deployment/tvbo-odoo -n kube-system "RESET_DB=${RESET_DB:-false}"
+        if [ "${RESET_DB:-false}" = "true" ]; then
+          kubectl exec -n kube-system deploy/tvbo-postgres -- sh -c 'psql -U "$POSTGRES_USER" -d postgres -c "DROP DATABASE IF EXISTS tvbo WITH (FORCE)"'
+          echo "⚠ database 'tvbo' dropped; the new pod creates it again"
+        fi
     - |
-        # Digest the live pod runs *before* the restart; re-pulling it means nothing shipped.
-        IMG_BEFORE=$(kubectl get pods -n kube-system -l app=tvbo-odoo \
-          -o jsonpath='{range .items[?(@.status.phase=="Running")]}{.status.containerStatuses[0].imageID}{"\n"}{end}' \
-          | head -1)
-        echo "image before rollout: ${IMG_BEFORE:-<none>}"
-    - kubectl rollout restart deployment/tvbo-odoo -n kube-system
+        # One apply, one rollout: this commit's image, and a per-job annotation so a redeploy of the same commit still restarts the pod.
+        MANIFEST=$(sed -e "s#${IMAGE_REPO}:main#${IMAGE_REPO}:${CI_COMMIT_SHA}#" \
+            -e "s#tvbo/deploy-job: \"[^\"]*\"#tvbo/deploy-job: \"${CI_JOB_ID}\"#" \
+            tvboRunnerActions.yaml)
+        grep -q "tvbo/deploy-job: \"${CI_JOB_ID}\"" <<< "$MANIFEST" || { echo "✗ tvboRunnerActions.yaml has no tvbo/deploy-job pod annotation to set"; exit 1; }
+        printf '%s\n' "$MANIFEST" | kubectl apply -f -
     - |
         set +e
         echo "Waiting for rollout to complete..."
@@ -63,8 +81,7 @@ deploy-job:
           echo "No pod found, exiting"
           exit $ROLLOUT_RC
         fi
-        IMG_AFTER=$(kubectl get pod "$POD" -n kube-system -o jsonpath='{.status.containerStatuses[0].imageID}')
-        echo "Image: $IMG_AFTER"
+        echo "Image: $(kubectl get pod "$POD" -n kube-system -o jsonpath='{.status.containerStatuses[0].imageID}')"
 
         echo ""
         echo "===== Waiting 60s for upgrade phase to finish/crash ====="
@@ -124,32 +141,6 @@ deploy-job:
         fi
 
         echo ""
-        echo "===== Image digest gate ====="
-        # A restart onto the identical digest ships nothing; that is how a stale image once survived seven weeks.
-        IMG_RC=0
-        if [ -z "$IMG_AFTER" ]; then
-          echo "✗ IMAGE GATE FAILED: could not read the running pod's imageID."
-          IMG_RC=1
-        elif [ -z "$IMG_BEFORE" ]; then
-          echo "✓ IMAGE GATE PASSED: no previous running pod to compare against."
-        elif [ "$IMG_BEFORE" = "$IMG_AFTER" ]; then
-          if [ "${ALLOW_SAME_IMAGE:-false}" = "true" ]; then
-            echo "✓ IMAGE GATE SKIPPED: digest unchanged, allowed by ALLOW_SAME_IMAGE=true."
-          else
-            echo "✗ IMAGE GATE FAILED: the pod restarted onto the SAME digest, so this deploy shipped nothing."
-            echo "  digest: $IMG_AFTER"
-            echo "  The :main tag has not moved. Check that the GitHub Actions build for this commit"
-            echo "  finished and pushed ghcr.io/leon-k-martin/tvbo-platform:main BEFORE running this job."
-            echo "  For an intentional restart (RESET_DB only), re-run with ALLOW_SAME_IMAGE=true."
-            IMG_RC=1
-          fi
-        else
-          echo "✓ IMAGE GATE PASSED: digest moved"
-          echo "  from ${IMG_BEFORE}"
-          echo "  to   ${IMG_AFTER}"
-        fi
-
-        echo ""
         echo "===== Upgrade gate ====="
         # init-odoo.sh serves on after a failed `-u tvbo` (new code on the old schema), so the failure is surfaced here with its cause.
         UPG_RC=0
@@ -161,9 +152,8 @@ deploy-job:
           echo "✓ UPGRADE GATE PASSED: -u tvbo completed"
         fi
 
-        # Fail on a bad rollout, an unchanged image, a failed upgrade, OR an incomplete KG.
+        # Fail on a bad rollout, a failed upgrade, or an incomplete KG.
         [ "$ROLLOUT_RC" -ne 0 ] && exit "$ROLLOUT_RC"
-        [ "$IMG_RC" -ne 0 ] && exit "$IMG_RC"
         [ "$UPG_RC" -ne 0 ] && exit "$UPG_RC"
         exit "$KG_RC"
   rules:
