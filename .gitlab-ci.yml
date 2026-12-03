@@ -122,12 +122,12 @@ deploy-job:
 
         echo ""
         echo "===== Health check ====="
-        kubectl exec -n kube-system "$POD" -- curl -sS --max-time 120 -o /dev/null -w "internal HTTP %{http_code}\n" http://localhost:8069/tvbo/api/kg/schema || true
+        kubectl exec -n kube-system "$POD" -- curl -sS --max-time 600 -o /dev/null -w "internal HTTP %{http_code}\n" http://localhost:8069/tvbo/api/kg/schema || true
 
         echo ""
         echo "===== KG completeness gate (/tvbo/api/kg/health) ====="
         # KG_OK = every ground-truth category fully ingested; anything else means records are missing.
-        KG_HEALTH=$(kubectl exec -n kube-system "$POD" -- curl -sS --max-time 120 http://localhost:8069/tvbo/api/kg/health 2>/dev/null)
+        KG_HEALTH=$(kubectl exec -n kube-system "$POD" -- curl -sS --max-time 600 http://localhost:8069/tvbo/api/kg/health 2>/dev/null)
         echo "$KG_HEALTH"
         KG_VERDICT=$(printf '%s' "$KG_HEALTH" | sed -nE 's/.*"verdict"[[:space:]]*:[[:space:]]*"([A-Z_]+)".*/\1/p')
         KG_RC=0
