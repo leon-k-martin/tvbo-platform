@@ -11,6 +11,7 @@ data to the platform database:
 
 Because the Odoo models are generated from the same LinkML schema (alias-aware), the validated pydantic field names line up 1:1 with the Odoo fields — the only remapping needed is the generator's ``RENAMED_SLOTS`` for slots named after Odoo's record API (e.g. id->record_id, env->record_env). Enums are seeded from the generated pydantic Enum classes so the values stored in lookup models are exactly the values the data uses.
 """
+import collections
 import enum as _enum
 import logging
 import math
@@ -21,13 +22,8 @@ from .schema_models import RENAMED_SLOTS
 
 _logger = logging.getLogger(__name__)
 
-# Synthetic module namespace for the external IDs that make ingestion idempotent.
-# Each ingested ground-truth record gets an ir.model.data row keyed by its
-# (category, registry-name) here, so a re-run skips what already exists — the
-# robust, field-agnostic equivalent of Odoo's own data-file idempotency. It is
-# NOT a real addon, so it never enters the module graph and `-u tvbo`'s orphan
-# cleanup never prunes these rows (unlike the legacy XML data that started this).
 _INGEST_MODULE = "__tvbo_ingest__"
+"""Synthetic module namespace for the external IDs that make ingestion idempotent. Each ingested ground-truth record gets an ir.model.data row keyed by its category and its :func:`_entries` key here, so a re-run skips what already exists, the field-agnostic equivalent of Odoo's own data-file idempotency. It is not a real addon, so it never enters the module graph and `-u tvbo`'s orphan cleanup never prunes these rows."""
 
 
 def _xmlid(category, name):
@@ -40,8 +36,15 @@ def _xmlid(category, name):
 # "/neuroml/" here to curate it back out.
 _EXCLUDE_PATH_PARTS = ()
 
+
+def _entries(registry, category):
+    """Every ground-truth file of *category* as ``(key, path)``. The key is the record's name, or its file stem when several files share that name (twenty atlases are all ``Schaefer2018``), so it names exactly one file."""
+    files = [(e["name"], e["path"]) for e in registry.list_entries_with_metadata(category)
+             if not any(part in str(e["path"]) for part in _EXCLUDE_PATH_PARTS)]
+    shared = collections.Counter(name for name, _ in files)
+    return [(name if shared[name] == 1 else path.stem, path) for name, path in files]
+
 # (pydantic class, registry category) for the building blocks to ingest.
-# Curated to avoid the Observation/Function overlap on observation_models.
 # ``Study`` (bibliographic sources) is seeded from the studies/ directory; the
 # files are BibTeX-style records (a Study), not SimulationStudy experiment
 # containers — full bibliographic detail stays in references.bib (citekey join).
@@ -59,6 +62,8 @@ _INGEST = [
     ("Study", "Study"),
     ("SimulationExperiment", "SimulationExperiment"),
     ("SimulationTool", "SimulationTool"),
+    ("Function", "Function"),
+    ("Theme", "Theme"),  # themes/ also lists its files as Palette; one entry ingests them once
 ]
 
 # Best-effort audit trail to a file in the data volume, because addon logging
@@ -252,13 +257,13 @@ def _ground_truth(pydantic_loader, path, pyd_cls_name):
 def _refill_axis_parameters(env, registry, pydantic_loader):
     """Refill the empty ``parameter`` of exploration axes on ingested experiments from ground truth, matching each exploration by name and its axes by order; an exploration whose axis count no longer matches is logged and left alone. The seed skips experiments it already has, so this is what repairs an ingested axis whose value was lost."""
     refilled = 0
-    for name in registry.list_entries("SimulationExperiment"):
+    for name, path in _entries(registry, "SimulationExperiment"):
         experiment = env.ref(f"{_INGEST_MODULE}.{_xmlid('SimulationExperiment', name)}", raise_if_not_found=False) or env["tvbo.simulation_experiment"]
         broken = experiment.sudo().explorations.filtered(lambda exploration: not all(exploration.space.mapped("parameter")))
         if not broken:
             continue
         try:
-            data = _ground_truth(pydantic_loader, str(registry.resolve("SimulationExperiment", name)), "SimulationExperiment")
+            data = _ground_truth(pydantic_loader, str(path), "SimulationExperiment")
         except Exception as exc:  # noqa: BLE001
             _audit(f"SimulationExperiment/{name}: axis refill FAILED: {type(exc).__name__}: {exc}")
             continue
@@ -308,7 +313,7 @@ def seed_database(env):
             _audit(f"no Odoo model {model_name}; skipping")
             continue
         try:
-            names = registry.list_entries(category)
+            entries = _entries(registry, category)
         except Exception as exc:  # noqa: BLE001
             _audit(f"cannot list {category}: {exc}")
             continue
@@ -316,11 +321,8 @@ def seed_database(env):
         Model = env[model_name].sudo()
         ok = 0
         skipped = 0
-        for name in names:
+        for name, path in entries:
             try:
-                path = str(registry.resolve(category, name))
-                if any(part in path for part in _EXCLUDE_PATH_PARTS):
-                    continue  # skip NeuroML import staging
                 xmlid = _xmlid(category, name)
                 # Savepoint per record: a DB-level error rolls back just this
                 # record instead of aborting the whole install transaction.
@@ -341,18 +343,13 @@ def seed_database(env):
                             skipped += 1
                             continue
                         marker.unlink()
-                    data = _ground_truth(pydantic_loader, path, pyd_cls_name)
-                    # Back-compat: a record from a pre-external-id ingest may already
-                    # exist; adopt it (attach the external id) instead of duplicating.
-                    # But NEVER adopt a row another ingest marker already owns: the
-                    # natural key is not guaranteed unique (e.g. two distinct
-                    # experiments both declare id=1, and record_id has no unique
-                    # constraint), and collapsing them would drop one from the KG.
+                    data = _ground_truth(pydantic_loader, str(path), pyd_cls_name)
+                    # Adopt a pre-external-id row only when the natural key names exactly one row and no marker owns it, since keys repeat (two experiments declare id=1, twenty atlases and every network's nested atlas are named Schaefer2018).
                     kf, kv = _natural_key(Model, data)
-                    prior = Model.search([(kf, "=", kv)], limit=1) if kf else None
-                    if prior and IMD.search([("module", "=", _INGEST_MODULE),
-                                             ("model", "=", model_name),
-                                             ("res_id", "=", prior.id)], limit=1):
+                    prior = Model.search([(kf, "=", kv)], limit=2) if kf else None
+                    if prior and (len(prior) > 1 or IMD.search([("module", "=", _INGEST_MODULE),
+                                                                ("model", "=", model_name),
+                                                                ("res_id", "=", prior.id)], limit=1)):
                         prior = None
                     if prior:
                         rec_id = prior.id
@@ -368,7 +365,7 @@ def seed_database(env):
                         })
             except Exception as exc:  # noqa: BLE001
                 _audit(f"{category}/{name} FAILED: {type(exc).__name__}: {exc}")
-        _audit(f"{model_name} -> {ok} created, {skipped} already present / {len(names)} total")
+        _audit(f"{model_name} -> {ok} created, {skipped} already present / {len(entries)} total")
         total += ok
     _refill_axis_parameters(env, registry, pydantic_loader)
     _refill_study_details(env)
@@ -399,11 +396,7 @@ def kg_completeness(env):
     for pyd_cls_name, category in _INGEST:
         model_name = "tvbo." + _camel_to_snake(pyd_cls_name)
         try:
-            names = registry.list_entries(category)
-            if _EXCLUDE_PATH_PARTS:
-                names = [n for n in names if not any(
-                    p in str(registry.resolve(category, n)) for p in _EXCLUDE_PATH_PARTS)]
-            expected = len(names)
+            expected = len(_entries(registry, category))
         except Exception:  # noqa: BLE001
             expected = None
         actual = (IMD.search_count([("module", "=", _INGEST_MODULE), ("model", "=", model_name)])
@@ -424,13 +417,7 @@ def kg_completeness(env):
 def registry_coverage():
     """Registry categories whose data directory NO ``_INGEST`` entry covers.
 
-    The software outage's second act was a category present in the ground-truth
-    registry (``software/``) that ``_INGEST`` simply forgot to list, so 64 records
-    never reached the KG. This catches that class of bug as a pure config check
-    (no DB needed): every directory the registry exposes for enumeration must be
-    ingested by some ``_INGEST`` entry. Alias categories that resolve to an
-    already-ingested dir (``SimulationStudy``->studies, ``Function``->
-    observation_models) count as covered. Returns ``[]`` when fully covered."""
+    The software outage's second act was a category present in the ground-truth registry (``software/``) that ``_INGEST`` simply forgot to list, so 64 records never reached the KG. This catches that class of bug as a pure config check (no DB needed): every directory the registry exposes for enumeration must be ingested by some ``_INGEST`` entry. Alias categories that resolve to an already-ingested dir (``SimulationStudy``->studies, ``Palette``->themes) count as covered. Returns ``[]`` when fully covered."""
     try:
         from tvbo.data import registry
         cats = dict(registry._CATEGORIES)
