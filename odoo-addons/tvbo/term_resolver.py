@@ -9,9 +9,9 @@ import functools
 import importlib.resources
 import re
 from typing import NamedTuple
-from urllib.parse import quote, urldefrag
+from urllib.parse import quote, urldefrag, urlencode
 
-from rdflib import RDF, RDFS, BNode, Graph, URIRef
+from rdflib import OWL, RDF, RDFS, BNode, Graph, URIRef
 from rdflib.collection import Collection
 from rdflib.namespace import DCTERMS, SKOS
 
@@ -37,6 +37,11 @@ RDF_FORMATS = {
 MEDIA_TYPES = (HTML, *RDF_FORMATS)
 LABELS = (RDFS.label, SKOS.prefLabel)
 DESCRIPTIONS = (DCTERMS.description, SKOS.definition, RDFS.comment)
+UNREFERENCING = (RDFS.isDefinedBy, SKOS.inScheme)
+"""Properties that say where a term is defined rather than relate it to another term, left out of "Referenced by"."""
+REFERENCE_HEADINGS = {RDFS.subClassOf: "Subclasses", RDF.type: "Instances"}
+REFERENCES_SHOWN = 25
+"""How many members a "Referenced by" group shows before it links to the full list."""
 
 
 @functools.cache
@@ -125,6 +130,7 @@ def _block(graph, subject):
         "label": next((str(o) for p in LABELS for o in graph.objects(subject, p)), re.split("[/#]", subject)[-1]),
         "iri": str(subject),
         "types": [_node(graph, o) for o in graph.objects(subject, RDF.type)],
+        "parents": [_node(graph, o) for o in sorted(graph.objects(subject, RDFS.subClassOf)) if isinstance(o, URIRef) and o != OWL.Thing],
         "descriptions": [str(o) for p in DESCRIPTIONS for o in graph.objects(subject, p)],
         "rows": _rows(graph, subject),
     }
@@ -147,8 +153,59 @@ def _node(graph, term):
 
 
 def _curie(graph, iri):
-    """Return `iri` as a CURIE under one of `graph`'s prefixes, or the IRI itself when no prefix covers it."""
+    """Return `iri` as a CURIE under one of `graph`'s prefixes, a TVB-O IRI no CURIE can express (``models/JansenRit/parameters/A``, ``ModelType#neural_mass``) as ``tvbo:<path>``, else the IRI itself."""
     try:
         return graph.namespace_manager.curie(iri, generate=False)
     except (KeyError, ValueError):
-        return str(iri)
+        return f"tvbo:{iri.removeprefix(TERM_BASE)}" if iri.startswith(TERM_BASE) else str(iri)
+
+
+def references(graph, iri, prop=None):
+    """Return the named terms of `graph` that point at `iri`, as the page's "Referenced by" groups.
+
+    One group per property, worded from `iri`'s side ("Subclasses" for ``rdfs:subClassOf``, "Instances" for ``rdf:type``, else the property's CURIE), each with its ``total``, its first :data:`REFERENCES_SHOWN` members in label order, the CURIE that names it and the query (``full_list``) of the page that lists every member. With `prop`, a property's CURIE, only that group is returned, with every member.
+    """
+    found = collections.defaultdict(set)
+    for predicate, subject in _referrers(graph).get(iri, ()):
+        found[predicate].add(subject)
+    groups = []
+    for predicate, subjects in found.items():
+        curie = _curie(graph, predicate)
+        if prop is not None and curie != prop:
+            continue
+        members = sorted(subjects, key=lambda s: _label(graph, s).casefold())
+        groups.append({
+            "heading": REFERENCE_HEADINGS.get(predicate, curie),
+            "property": curie,
+            "full_list": "?" + urlencode({"referenced-by": curie}),
+            "total": len(members),
+            "members": [{**_node(graph, s), "text": _label(graph, s)} for s in (members if prop is not None else members[:REFERENCES_SHOWN])],
+        })
+    return sorted(groups, key=lambda g: (g["heading"] not in REFERENCE_HEADINGS.values(), g["heading"]))
+
+
+@functools.cache
+def _referrers(graph):
+    """Map each IRI of `graph` to the ``(property, named term)`` pairs that point at it, indexed once per graph.
+
+    A statement about a blank node (an ``owl:Restriction``, a member of an RDF list) is credited to the named term that owns the blank node; a list member is credited under the property that holds the list, so ``owl:unionOf`` rather than ``rdf:first``.
+    """
+    holders = {o: (s, p) for s, p, o in graph if isinstance(o, BNode)}
+    index = collections.defaultdict(set)
+    for s, p, o in graph:
+        if not isinstance(o, URIRef) or p in UNREFERENCING or o == OWL.NamedIndividual:
+            continue
+        seen = set()
+        while isinstance(s, BNode) and s not in seen and s in holders:
+            seen.add(s)
+            s, holder = holders[s]
+            if p in (RDF.first, RDF.rest):
+                p = holder
+        if isinstance(s, URIRef) and s != o and p not in (RDF.first, RDF.rest):
+            index[o].add((p, s))
+    return index
+
+
+def _label(graph, term):
+    """Return `term`'s label in `graph`, else its CURIE."""
+    return next((str(o) for p in LABELS for o in graph.objects(term, p)), None) or _curie(graph, term)

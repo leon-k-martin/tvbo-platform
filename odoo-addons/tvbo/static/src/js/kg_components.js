@@ -18,6 +18,12 @@ KGComponents.title = item => item.title || item.name || item.label || item.id ||
 /** *href* when it is a web address or a path on this site, so data can never place a `javascript:` link. */
 KGComponents.safeHref = href => (/^(https?:\/\/|\/)/.test(String(href)) ? href : null);
 
+/** The page an item has a shareable URL for: the one the server names for a record (its TVB-O IRI page, else ``/tvbo/kg/<type>/<id>``), or the IRI page of a TVB-O ontology term; ``null`` for a term from another ontology. */
+KGComponents.pageUrl = item => item.page || (String(item.iri || '').startsWith('https://w3id.org/tvbo/') ? `/ontology/${item.iri.slice('https://w3id.org/tvbo/'.length)}` : null);
+
+/** How the browser links a KG record: opened in place by ``/tvbo/kg?open=``. */
+KGComponents.inPlace = (type, id) => `/tvbo/kg?open=${type}:${id}`;
+
 // ============================================================
 // CARD COMPONENT
 // ============================================================
@@ -52,24 +58,106 @@ KGComponents.Card = {
     },
 };
 
+// Render Markdown while protecting LaTeX math
+function renderMarkdownWithMath(md) {
+    if (!md || typeof md !== 'string') return '';
+
+    const codePlaceholders = [];
+    let codeIdx = 0;
+    const protectCode = (text) => {
+        text = text.replace(/```[\s\S]*?```/g, (m) => {
+            const key = `@@CODE_BLOCK_${codeIdx++}@@`;
+            codePlaceholders.push({ key, val: m });
+            return key;
+        });
+        text = text.replace(/`[^`]*`/g, (m) => {
+            const key = `@@CODE_INLINE_${codeIdx++}@@`;
+            codePlaceholders.push({ key, val: m });
+            return key;
+        });
+        return text;
+    };
+
+    const restoreCode = (html) => {
+        codePlaceholders.forEach(({ key, val }) => {
+            html = html.split(key).join(val);
+        });
+        return html;
+    };
+
+    const mathPlaceholders = [];
+    let mathIdx = 0;
+    const protectMath = (text) => {
+        text = text.replace(/\$\$[\s\S]*?\$\$/g, (m) => {
+            const key = `@@MATH_BLOCK_${mathIdx++}@@`;
+            mathPlaceholders.push({ key, val: m });
+            return key;
+        });
+        let out = '';
+        for (let i = 0; i < text.length; i++) {
+            if (text[i] === '$') {
+                if (text[i + 1] === '$') {
+                    out += '$$';
+                    i += 1;
+                    continue;
+                }
+                let j = i + 1;
+                let found = -1;
+                while (j < text.length) {
+                    if (text[j] === '$' && text[j - 1] !== '\\') { found = j; break; }
+                    j++;
+                }
+                if (found !== -1) {
+                    const segment = text.slice(i, found + 1);
+                    const key = `@@MATH_INLINE_${mathIdx++}@@`;
+                    mathPlaceholders.push({ key, val: segment });
+                    out += key;
+                    i = found;
+                } else {
+                    out += text[i];
+                }
+            } else {
+                out += text[i];
+            }
+        }
+        return out;
+    };
+
+    let safe = protectCode(md);
+    safe = protectMath(safe);
+
+    let html = (window.marked && window.marked.parse)
+        ? window.marked.parse(safe)
+        : safe
+            .replace(/\n\n/g, '</p><p>')
+            .replace(/\n/g, '<br/>');
+
+    mathPlaceholders.forEach(({ key, val }) => {
+        html = html.split(key).join(val);
+    });
+    html = restoreCode(html);
+
+    return html;
+}
+
 // ============================================================
 // METADATA COMPONENT
 // ============================================================
 /**
- * Everything the KG holds about an item, for the detail view: each field the view does not already show, then each link to other records and each record that links to this one, a KG record as a `/tvbo/kg?open=` link the browser opens in place. Labels and formats come from kg_types.js.
+ * Everything the KG holds about an item, for the detail view: each field the view does not already show, then each link to other records and each record that links to this one, a KG record linked as `link(type, id)` gives it (by default a `/tvbo/kg?open=` link the browser opens in place). Labels and formats come from kg_types.js.
  */
 KGComponents.Metadata = {
     /** Fields the detail view shows elsewhere, or that only the page itself uses. */
-    hidden: new Set(['id', 'record_id', 'type', 'name', 'title', 'label', 'description', 'definition', 'thumbnail', 'report_url', 'equation_latex', 'related', 'used_by', 'copies', 'storid', 'tags', 'symbol', 'iri', 'is_a', 'requires', 'ontology_type']),
+    hidden: new Set(['id', 'record_id', 'type', 'name', 'title', 'label', 'description', 'definition', 'thumbnail', 'report_url', 'equation_latex', 'related', 'used_by', 'copies', 'storid', 'tags', 'symbol', 'iri', 'is_a', 'requires', 'ontology_type', 'page']),
 
-    render(item) {
+    render(item, link = KGComponents.inPlace) {
         const esc = KGComponents.escapeHtml;
         const show = shown => {
             if (typeof shown !== 'object') return esc(shown);
             const href = KGComponents.safeHref(shown.href);
             return href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(shown.text)}</a>` : esc(shown.text);
         };
-        const linked = summary => summary.names.map((name, i) => (summary.type ? `<a href="/tvbo/kg?open=${summary.type}:${summary.ids[i]}">${esc(name)}</a>` : esc(name))).join(', ') + (summary.count > summary.names.length ? ` <span class="kg-metadata-more">and ${summary.count - summary.names.length} more</span>` : '');
+        const linked = summary => summary.names.map((name, i) => (summary.type ? `<a href="${esc(link(summary.type, summary.ids[i]))}">${esc(name)}</a>` : esc(name))).join(', ') + (summary.count > summary.names.length ? ` <span class="kg-metadata-more">and ${summary.count - summary.names.length} more</span>` : '');
         const rows = [];
         for (const [key, raw] of Object.entries(item)) {
             if (this.hidden.has(key) || key.startsWith('ontology_') || !KGTypes.filled(raw) || (typeof raw === 'object' && !Array.isArray(raw))) continue;
@@ -95,7 +183,7 @@ KGComponents.Metadata = {
 // ============================================================
 /**
  * Renders clean markdown-style detail content for any Knowledge Graph item
- * Uses renderMarkdownWithMath (from kg_browser.js) for proper LaTeX protection
+ * Uses renderMarkdownWithMath (above) for proper LaTeX protection
  */
 KGComponents.DetailPanel = class {
     constructor(options = {}) {
@@ -282,6 +370,12 @@ KGComponents.Modal = class {
                     <div class="kg-modal-thumb-wrap"></div>
                     <h3 class="kg-modal-title"></h3>
                     <div class="kg-modal-actions">
+                        <a class="kg-modal-builder-btn kg-modal-page-btn" href="#" title="Open as a page with a link you can share" style="display:none;">
+                            <svg viewBox="0 0 24 24" width="16" height="16">
+                                <path fill="currentColor" d="M10.6 13.4a1 1 0 0 1 0-1.4l3-3a3 3 0 1 1 4.2 4.2l-1.5 1.5-1.4-1.4 1.5-1.5a1 1 0 0 0-1.4-1.4l-3 3a1 1 0 0 1-1.4 0ZM13.4 10.6a1 1 0 0 1 0 1.4l-3 3a3 3 0 1 1-4.2-4.2l1.5-1.5 1.4 1.4-1.5 1.5a1 1 0 0 0 1.4 1.4l3-3a1 1 0 0 1 1.4 0Z"/>
+                            </svg>
+                            <span>Open page</span>
+                        </a>
                         <a class="kg-modal-builder-btn" href="#" title="Open in Experiment Builder" style="display:none;">
                             <svg viewBox="0 0 24 24" width="16" height="16">
                                 <path fill="currentColor" d="M14,3v2h3.59l-9.83,9.83l1.41,1.41L19,6.41V10h2V3M19,19H5V5h7V3H5C3.89,3,3,3.9,3,5v14a2,2 0 0,0 2,2h14a2,2 0 0,0 2-2v-7h-2V19Z"/>
@@ -345,10 +439,12 @@ KGComponents.Modal = class {
         this.currentData = data;
         this.element.querySelector('.kg-modal-title').textContent = title;
 
-        // Builder deep-link: shown only when the caller supplies a builderUrl
-        // (i.e. an entity type the Experiment Builder can load). Set here because
-        // the modal DOM is created once and reused across entity types.
-        const builderBtn = this.element.querySelector('.kg-modal-builder-btn');
+        const pageBtn = this.element.querySelector('.kg-modal-page-btn');
+        const pageUrl = data && data.item && KGComponents.pageUrl(data.item);
+        pageBtn.href = pageUrl || '#';
+        pageBtn.style.display = pageUrl ? '' : 'none';
+
+        const builderBtn = this.element.querySelector('.kg-modal-builder-btn:not(.kg-modal-page-btn)');  // shown only for a builderUrl; set per open because the modal is reused
         if (builderBtn) {
             const builderUrl = data && data.builderUrl;
             builderBtn.href = builderUrl || '#';

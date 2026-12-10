@@ -193,3 +193,52 @@ def test_packaged_ontology_describes_dynamics():
     description = term_resolver.describe(term_resolver.ontology_graph(), iri)
     assert (iri, RDF.type, OWL.Class) in description
     assert term_resolver.ontology_graph() is term_resolver.ontology_graph()
+
+
+REFERENCES = """
+@prefix tvbo: <https://w3id.org/tvbo/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+
+tvbo:Model a owl:Class ; rdfs:label "Model" ; rdfs:isDefinedBy tvbo: ; skos:inScheme tvbo: .
+tvbo:NeuralMass a owl:Class ; rdfs:label "Neural mass" ; rdfs:subClassOf tvbo:Model, owl:Thing .
+tvbo:Network a owl:Class ; rdfs:label "Network" ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty tvbo:node ; owl:allValuesFrom tvbo:Model ] .
+tvbo:Either a owl:Class ; owl:unionOf ( tvbo:Model tvbo:Network ) .
+<https://w3id.org/tvbo/models/B> a tvbo:Model, owl:NamedIndividual ; rdfs:label "Beta" .
+<https://w3id.org/tvbo/models/A> a tvbo:Model ; rdfs:label "alpha" .
+""" + "\n".join(f"<https://w3id.org/tvbo/models/M{i:02d}> a tvbo:Model ." for i in range(30))
+
+
+@pytest.fixture(scope="module")
+def referenced():
+    return Graph().parse(data=REFERENCES, format="turtle")
+
+
+def test_references_group_subclasses_instances_and_owners_of_blank_nodes(referenced):
+    groups = {group["heading"]: group for group in term_resolver.references(referenced, term_resolver.term_iri("Model"))}
+    assert [member["text"] for member in groups["Subclasses"]["members"]] == ["Neural mass"]
+    assert [member["text"] for member in groups["owl:allValuesFrom"]["members"]] == ["Network"]
+    assert [member["href"] for member in groups["owl:unionOf"]["members"]] == ["https://w3id.org/tvbo/Either"]
+    assert set(groups) == {"Subclasses", "Instances", "owl:allValuesFrom", "owl:unionOf"}
+
+
+def test_instances_are_capped_in_label_order_and_counted_in_full(referenced):
+    (instances,) = [group for group in term_resolver.references(referenced, term_resolver.term_iri("Model")) if group["heading"] == "Instances"]
+    assert instances["total"] == 32
+    assert len(instances["members"]) == term_resolver.REFERENCES_SHOWN
+    assert [member["text"] for member in instances["members"][:2]] == ["alpha", "Beta"]
+    assert instances["members"][2]["text"] == "tvbo:models/M00"
+    (full,) = term_resolver.references(referenced, term_resolver.term_iri("Model"), prop=instances["property"])
+    assert len(full["members"]) == 32
+
+
+def test_a_term_lists_its_named_parents_without_owl_thing(referenced):
+    iri = term_resolver.term_iri("NeuralMass")
+    (block,) = term_resolver.html_view(term_resolver.describe(referenced, iri), iri, "NeuralMass")["blocks"]
+    assert [parent["text"] for parent in block["parents"]] == ["tvbo:Model"]
+
+
+@pytest.mark.parametrize("path", ["ModelType#neural_mass", "models/JansenRit/parameters/A"])
+def test_a_tvbo_iri_without_a_curie_reads_as_its_path(graph, path):
+    assert term_resolver._node(graph, term_resolver.term_iri(path))["text"] == f"tvbo:{path}"

@@ -1,57 +1,105 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <!-- The page a TVB-O term IRI dereferences to in a browser; its values come from term_resolver.html_view. -->
-    <template id="ontology_term" name="TVB-O term">&lt;!DOCTYPE html&gt;
-        <html lang="en">
-            <head>
-                <meta charset="utf-8"/>
-                <meta name="viewport" content="width=device-width, initial-scale=1"/>
-                <title t-out="blocks[0]['label'] + ' | TVB-O'"/>
+    <!-- One page per TVB-O term and per knowledge-graph record, in the site's layout: what a term IRI dereferences to in a browser, and what a knowledge-graph card opens as a page. Values from controllers/card_pages.values. -->
+    <template id="ontology_term" name="TVB-O term">
+        <t t-call="website.layout">
+            <t t-set="head">
                 <link t-foreach="serialisations" t-as="serialisation" rel="alternate" t-att-type="serialisation['media_type']" t-att-href="serialisation['href']"/>
-                <style>
-                    body { font-family: system-ui, sans-serif; line-height: 1.5; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; }
-                    table { border-collapse: collapse; width: 100%; }
-                    td { border-top: 1px solid #ddd; padding: 0.25rem 0.5rem; vertical-align: top; overflow-wrap: anywhere; }
-                    td td { border-top-color: #eee; }
-                    ol { margin: 0; padding-left: 1.5rem; }
-                </style>
-            </head>
-            <body>
-                <section t-foreach="blocks" t-as="block" t-att-id="block['anchor']">
-                    <h1 t-if="block_first" t-out="block['label']"/>
-                    <h2 t-else="" t-out="block['label']"/>
-                    <p><code t-out="block['iri']"/></p>
-                    <p t-if="block['types']">Type:
-                        <t t-foreach="block['types']" t-as="rdf_type">
-                            <t t-call="tvbo.ontology_term_node" node="rdf_type"/><t t-if="not rdf_type_last">, </t>
-                        </t>
-                    </p>
-                    <p t-foreach="block['descriptions']" t-as="text" t-out="text"/>
-                    <t t-call="tvbo.ontology_term_rows" rows="block['rows']"/>
-                </section>
-                <p>Also as:
-                    <t t-foreach="serialisations" t-as="serialisation">
-                        <a t-att-href="serialisation['href']" t-out="serialisation['title']"/><t t-if="not serialisation_last">, </t>
+            </t>
+            <div id="wrap" class="tvbo-card-page">
+                <link rel="stylesheet" href="/tvbo/z/src/css/kg_components.css?v=3"/>
+                <link rel="stylesheet" href="/tvbo/z/src/css/card_page.css?v=2"/>
+                <div class="container py-4">
+                    <p class="tvbo-card-trail"><a href="/tvbo/kg">Knowledge Graph</a><t t-if="item"> · <span id="kg-type"/></t></p>
+                    <header class="tvbo-card-head">
+                        <img t-if="item and item.get('thumbnail')" class="tvbo-card-thumb" t-att-src="item['thumbnail']" alt=""/>
+                        <div>
+                            <h1 t-out="title"/>
+                            <p class="tvbo-card-iri"><code t-out="iri"/></p>
+                            <p t-if="blocks and blocks[0]['parents']">Subclass of:
+                                <t t-foreach="blocks[0]['parents']" t-as="parent"><t t-call="tvbo.ontology_term_node" node="parent"/><t t-if="not parent_last">, </t></t>
+                            </p>
+                            <p t-if="blocks and blocks[0]['types']">Type:
+                                <t t-foreach="blocks[0]['types']" t-as="rdf_type"><t t-call="tvbo.ontology_term_node" node="rdf_type"/><t t-if="not rdf_type_last">, </t></t>
+                            </p>
+                            <p class="tvbo-card-actions">
+                                <a class="btn btn-sm btn-primary" t-att-href="browse">Open in the knowledge graph</a>
+                                <a t-if="item" id="kg-builder" class="btn btn-sm btn-outline-primary" hidden="hidden">Open in the builder</a>
+                                <a t-if="item and item['type'] == 'experiment'" class="btn btn-sm btn-outline-primary" t-att-href="'/tvbo/api/configurator/experiment/%s/yaml' % item['id']">Download YAML</a>
+                                <span t-if="serialisations">RDF: <t t-foreach="serialisations" t-as="serialisation"><a t-att-href="serialisation['href']" t-out="serialisation['title']"/><t t-if="not serialisation_last">, </t></t></span>
+                            </p>
+                        </div>
+                    </header>
+
+                    <t t-if="referenced_by">
+                        <section t-foreach="references" t-as="group" class="tvbo-card-references">
+                            <h2><t t-out="group['heading']"/> (<t t-out="group['total']"/>)</h2>
+                            <ul class="tvbo-card-members">
+                                <li t-foreach="group['members']" t-as="member"><t t-call="tvbo.ontology_term_node" node="member"/></li>
+                            </ul>
+                        </section>
+                        <p><a t-att-href="'/ontology/' + name">Back to the whole page</a></p>
                     </t>
-                </p>
-            </body>
-        </html>
+                    <t t-else="">
+                        <p t-if="item and item.get('description') and not item.get('report_url')" class="lead" t-out="item['description']"/>
+                        <t t-elif="blocks and not item"><p t-foreach="blocks[0]['descriptions']" t-as="text" class="lead" t-out="text"/></t>
+                        <section t-if="item" id="kg-report" class="tvbo-card-report"/>
+                        <section t-if="item" id="kg-metadata"/>
+
+                        <section t-if="references" class="tvbo-card-references">
+                            <h2>Referenced by</h2>
+                            <t t-foreach="references" t-as="group">
+                                <h3><t t-out="group['heading']"/> (<t t-out="group['total']"/>)</h3>
+                                <ul class="tvbo-card-members">
+                                    <li t-foreach="group['members']" t-as="member"><t t-call="tvbo.ontology_term_node" node="member"/></li>
+                                    <li t-if="group['total'] &gt; len(group['members'])"><a t-att-href="group['full_list']">All <t t-out="group['total']"/></a></li>
+                                </ul>
+                            </t>
+                        </section>
+
+                        <section t-if="blocks" class="tvbo-card-rdf">
+                            <h2>Description</h2>
+                            <section t-foreach="blocks" t-as="block" t-att-id="block['anchor']">
+                                <t t-if="not block_first">
+                                    <h3 t-out="block['label']"/>
+                                    <p><code t-out="block['iri']"/></p>
+                                    <p t-foreach="block['descriptions']" t-as="text" t-out="text"/>
+                                </t>
+                                <t t-call="tvbo.ontology_term_rows" rows="block['rows']"/>
+                            </section>
+                        </section>
+                    </t>
+                </div>
+
+                <t t-if="item">
+                    <div id="kg-item" t-att-data-item="item_json"/>
+                    <script>window.MathJax = { tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, processEnvironments: true }, svg: { fontCache: 'global', scale: 1 } };</script>
+                    <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"/>
+                    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"/>
+                    <script src="/tvbo/z/src/js/kg_types.js?v=1"/>
+                    <script src="/tvbo/z/src/js/kg_components.js?v=6"/>
+                    <script src="/tvbo/z/src/js/kg_page.js?v=1"/>
+                </t>
+            </div>
+        </t>
     </template>
 
     <template id="ontology_term_rows" name="TVB-O term: predicate/object table">
-        <table>
-            <tr t-foreach="rows" t-as="row">
-                <td><t t-call="tvbo.ontology_term_node" node="row['predicate']"/></td>
-                <td><t t-call="tvbo.ontology_term_node" node="row['object']"/></td>
-            </tr>
-        </table>
+        <div class="table-responsive">
+            <table class="table table-sm">
+                <tr t-foreach="rows" t-as="row">
+                    <td><t t-call="tvbo.ontology_term_node" node="row['predicate']"/></td>
+                    <td><t t-call="tvbo.ontology_term_node" node="row['object']"/></td>
+                </tr>
+            </table>
+        </div>
     </template>
 
-    <!-- A blank node recurses into its own table, so an owl:Restriction reads in place; an RDF list is iterated, so its length adds no call depth. -->
+    <!-- A blank node recurses into its own table, so an owl:Restriction reads in place; an RDF list is iterated, so its length adds no call depth. A TVB-O IRI links to its page on this site. -->
     <template id="ontology_term_node" name="TVB-O term: one RDF node">
-        <a t-if="node['href']" t-att-href="node['href']" t-out="node['text']"/>
+        <a t-if="node['href']" t-att-href="'/ontology/' + node['href'].removeprefix('https://w3id.org/tvbo/') if node['href'].startswith('https://w3id.org/tvbo/') else node['href']" t-out="node['text']"/>
         <ol t-elif="node['items'] is not None">
-            <li t-foreach="node['items']" t-as="item"><t t-call="tvbo.ontology_term_node" node="item"/></li>
+            <li t-foreach="node['items']" t-as="entry"><t t-call="tvbo.ontology_term_node" node="entry"/></li>
         </ol>
         <t t-elif="node['rows']" t-call="tvbo.ontology_term_rows" rows="node['rows']"/>
         <t t-else="" t-out="node['text']"/>

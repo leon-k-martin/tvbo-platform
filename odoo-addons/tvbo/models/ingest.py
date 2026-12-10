@@ -13,6 +13,7 @@ Because the Odoo models are generated from the same LinkML schema (alias-aware),
 """
 import collections
 import enum as _enum
+import functools
 import logging
 import math
 import re
@@ -43,6 +44,27 @@ def _entries(registry, category):
              if not any(part in str(e["path"]) for part in _EXCLUDE_PATH_PARTS)]
     shared = collections.Counter(name for name, _ in files)
     return [(name if shared[name] == 1 else path.stem, path) for name, path in files]
+
+
+@functools.cache
+def record_iris():
+    """Each ingested record's external-id name mapped to its TVB-O IRI path (``models/JansenRit``), the page ``https://w3id.org/tvbo/<path>`` resolves to, built once per process from tvbo's own ``registry.record_iri``; the ground truth does not change while the server runs."""
+    from tvbo.data import registry
+    return {_xmlid(category, key): registry.record_iri(registry.database_dir(category).name, path).removeprefix("tvbo:")
+            for _, category in _INGEST for key, path in _entries(registry, category)}
+
+
+def record_page(env, model_name, record_ids):
+    """Each of *record_ids* (of *model_name*) that was ingested from the ground truth, mapped to its TVB-O IRI path; records made on the platform have none."""
+    markers = env["ir.model.data"].sudo().search_read([("module", "=", _INGEST_MODULE), ("model", "=", model_name), ("res_id", "in", list(record_ids))], ["name", "res_id"])
+    iris = record_iris() if markers else {}
+    return {marker["res_id"]: iris[marker["name"]] for marker in markers if marker["name"] in iris}
+
+
+def record_at(env, path):
+    """The platform record ingested for the TVB-O IRI path *path*, or ``None`` when no ingested record has that IRI."""
+    xmlid = next((name for name, iri in record_iris().items() if iri.casefold() == path.casefold()), None)
+    return env.ref(f"{_INGEST_MODULE}.{xmlid}", raise_if_not_found=False) if xmlid else None
 
 # (pydantic class, registry category) for the building blocks to ingest.
 # ``Study`` (bibliographic sources) is seeded from the studies/ directory; the

@@ -3,88 +3,6 @@
  * API-powered faceted search interface
  */
 
-// Render Markdown while protecting LaTeX math
-function renderMarkdownWithMath(md) {
-    if (!md || typeof md !== 'string') return '';
-
-    const codePlaceholders = [];
-    let codeIdx = 0;
-    const protectCode = (text) => {
-        text = text.replace(/```[\s\S]*?```/g, (m) => {
-            const key = `@@CODE_BLOCK_${codeIdx++}@@`;
-            codePlaceholders.push({ key, val: m });
-            return key;
-        });
-        text = text.replace(/`[^`]*`/g, (m) => {
-            const key = `@@CODE_INLINE_${codeIdx++}@@`;
-            codePlaceholders.push({ key, val: m });
-            return key;
-        });
-        return text;
-    };
-
-    const restoreCode = (html) => {
-        codePlaceholders.forEach(({ key, val }) => {
-            html = html.split(key).join(val);
-        });
-        return html;
-    };
-
-    const mathPlaceholders = [];
-    let mathIdx = 0;
-    const protectMath = (text) => {
-        text = text.replace(/\$\$[\s\S]*?\$\$/g, (m) => {
-            const key = `@@MATH_BLOCK_${mathIdx++}@@`;
-            mathPlaceholders.push({ key, val: m });
-            return key;
-        });
-        let out = '';
-        for (let i = 0; i < text.length; i++) {
-            if (text[i] === '$') {
-                if (text[i + 1] === '$') {
-                    out += '$$';
-                    i += 1;
-                    continue;
-                }
-                let j = i + 1;
-                let found = -1;
-                while (j < text.length) {
-                    if (text[j] === '$' && text[j - 1] !== '\\') { found = j; break; }
-                    j++;
-                }
-                if (found !== -1) {
-                    const segment = text.slice(i, found + 1);
-                    const key = `@@MATH_INLINE_${mathIdx++}@@`;
-                    mathPlaceholders.push({ key, val: segment });
-                    out += key;
-                    i = found;
-                } else {
-                    out += text[i];
-                }
-            } else {
-                out += text[i];
-            }
-        }
-        return out;
-    };
-
-    let safe = protectCode(md);
-    safe = protectMath(safe);
-
-    let html = (window.marked && window.marked.parse)
-        ? window.marked.parse(safe)
-        : safe
-            .replace(/\n\n/g, '</p><p>')
-            .replace(/\n/g, '<br/>');
-
-    mathPlaceholders.forEach(({ key, val }) => {
-        html = html.split(key).join(val);
-    });
-    html = restoreCode(html);
-
-    return html;
-}
-
 // Ensure KGComponents is available
 if (typeof window.KGComponents === 'undefined') {
     console.error('KGComponents not loaded! Make sure kg_components.js is loaded before kg_browser.js');
@@ -866,10 +784,16 @@ class KnowledgeGraphBrowser {
     }
 
     /**
-     * Open the detail of the ``kind:id`` the URL names: a record's type and id (an experiment's copy of a library record opens that record), or ``ontology`` and a storid, fetching an ontology node the list does not hold.
+     * Open the detail of the ``kind:id`` the URL names: a record's type and id (an experiment's copy of a library record opens that record), ``ontology`` and a storid, or ``iri`` and an ontology term's IRI (a term page links back this way), fetching an ontology node the list does not hold.
      */
     async openFromUrl(ref) {
-        const [kind, id] = ref.split(':');
+        let [kind, ...rest] = ref.split(':');
+        let id = rest.join(':');
+        if (kind === 'iri') {
+            const resp = await fetch(`/tvbo/api/kg/ontology/by-iri?iri=${encodeURIComponent(id)}`);
+            if (!resp.ok) return;
+            [kind, id] = ['ontology', String((await resp.json()).storid)];
+        }
         const isOntology = kind === 'ontology';
         let item = this.originalData.find(it => it.type === kind && (isOntology ? String(it.storid) === id : [it.id, ...(it.copies || [])].map(String).includes(id)));
         if (!item && isOntology) {

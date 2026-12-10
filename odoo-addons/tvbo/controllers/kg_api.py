@@ -14,7 +14,7 @@ from odoo import http
 from odoo.http import Response, request
 from odoo.tools import SQL
 
-from ..models import bibliography
+from ..models import bibliography, ingest
 from . import kg_graph
 from .assets import json_payload
 
@@ -785,8 +785,8 @@ class KnowledgeGraphAPI(http.Controller):
             _logger.warning("KG ontology enrichment skipped for %s '%s': %s", entity_type, data['name'], exc)
         return data
 
-    def _get_entity_items(self, entity_type, links=True):
-        """Fetch and serialize all records for one KG entity type, with *links* each with its links to other records (``related``) and the KG records that link to it (``used_by``), which the cards read. An experiment's copy of a library record is served as that record, which lists the copies' ids under ``copies`` (see ``_twins``), and the experiment's link to the copy carries what the copy sets differently under ``changes`` (see ``_changes``).
+    def _get_entity_items(self, entity_type, links=True, only=None):
+        """Fetch and serialize all records for one KG entity type, or with *only* the one record of that id (the library record when *only* is a copy of one), with *links* each with its links to other records (``related``) and the KG records that link to it (``used_by``), which the cards read. Each item names its ``page``: the TVB-O IRI page ``/ontology/<path>`` of a record ingested from the ground truth, else ``/tvbo/kg/<type>/<id>``. An experiment's copy of a library record is served as that record, which lists the copies' ids under ``copies`` (see ``_twins``), and the experiment's link to the copy carries what the copy sets differently under ``changes`` (see ``_changes``).
 
         Respects model-sharing visibility: a record that is PRIVATE to another user (a ``tvbo.model_share`` with ``visibility='private'``) is excluded, so the unified Knowledge Graph shows curated ground-truth + shared community elements but never someone else's private model. Curated records have no share row and are always public; this is why shared models live in the KG rather than a separate gallery.
         """
@@ -804,10 +804,13 @@ class KnowledgeGraphAPI(http.Controller):
         copies = {}
         for copy_id, twin_id in twins.items():
             copies.setdefault(twin_id, []).append(copy_id)
-        items = [{**self._serialize_entity_row(entity_type, row, detail=False), 'copies': copies.get(row['id'], [])} for row in rows if row['id'] not in twins]
+        items = [{**self._serialize_entity_row(entity_type, row, detail=False), 'copies': copies.get(row['id'], [])} for row in rows if row['id'] not in twins and only in (None, row['id'], *copies.get(row['id'], []))]
+        pages = ingest.record_page(request.env, cfg['model'], [item['id'] for item in items])
+        for item in items:
+            item['page'] = f"/ontology/{pages[item['id']]}" if item['id'] in pages else f"/tvbo/kg/{entity_type}/{item['id']}"
         if links:
-            kept = records - records.browse(list(twins))
-            related, used_by = _related(kept), _used_by(records, twins)
+            kept = records.browse([item['id'] for item in items])
+            related, used_by = _related(kept), _used_by(kept | records.browse([copy_id for item in items for copy_id in item['copies']]), twins)
             if entity_type == 'experiment':
                 for (record_id, field), changes in _copy_changes(kept).items():
                     if field in related[record_id]:

@@ -1,0 +1,17 @@
+/* The page of one TVB-O term or knowledge-graph record (views/ontology_templates.xml). */
+.tvbo-card-page .tvbo-card-trail { font-size: 0.875rem; color: #5b6370; margin-bottom: 0.5rem; }
+.tvbo-card-page .tvbo-card-head { display: flex; gap: 1.5rem; align-items: flex-start; flex-wrap: wrap; margin-bottom: 1.5rem; }
+.tvbo-card-page .tvbo-card-head > div { flex: 1 1 20rem; min-width: 0; }
+.tvbo-card-page .tvbo-card-thumb { width: 12rem; max-width: 100%; height: auto; border-radius: 0.5rem; border: 1px solid #e2e6ea; background: #fff; }
+.tvbo-card-page .tvbo-card-iri code { overflow-wrap: anywhere; color: #2c3e50; }
+.tvbo-card-page .tvbo-card-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+.tvbo-card-page .tvbo-card-report, .tvbo-card-page #kg-metadata, .tvbo-card-page .tvbo-card-references, .tvbo-card-page .tvbo-card-rdf { margin-top: 2rem; }
+.tvbo-card-page .tvbo-card-members { columns: 18rem; padding-left: 1.25rem; }
+.tvbo-card-page .tvbo-card-members li { break-inside: avoid; overflow-wrap: anywhere; }
+.tvbo-card-page table td { overflow-wrap: break-word; vertical-align: top; }
+.tvbo-card-page table td:first-child { white-space: nowrap; width: 1%; }
+.tvbo-card-page .tvbo-card-references h3 { font-size: 1.15rem; margin-top: 1.25rem; }
+.tvbo-card-page .tvbo-card-references h2, .tvbo-card-page .tvbo-card-rdf > h2 { font-size: 1.6rem; }
+.tvbo-card-page ol { margin: 0; padding-left: 1.5rem; }
+.tvbo-card-page mjx-container[display="true"], .tvbo-card-page .model-report table { display: block; max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+.tvbo-card-page .model-report th, .tvbo-card-page .model-report td { padding: 0.25rem 1rem 0.25rem 0; }
