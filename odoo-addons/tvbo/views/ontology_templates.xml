@@ -13,6 +13,7 @@
                     table { border-collapse: collapse; width: 100%; }
                     td { border-top: 1px solid #ddd; padding: 0.25rem 0.5rem; vertical-align: top; overflow-wrap: anywhere; }
                     td td { border-top-color: #eee; }
+                    ol { margin: 0; padding-left: 1.5rem; }
                 </style>
             </head>
             <body>
@@ -46,9 +47,12 @@
         </table>
     </template>
 
-    <!-- A blank node recurses into its own table, so an owl:Restriction reads in place. -->
+    <!-- A blank node recurses into its own table, so an owl:Restriction reads in place; an RDF list is iterated, so its length adds no call depth. -->
     <template id="ontology_term_node" name="TVB-O term: one RDF node">
         <a t-if="node['href']" t-att-href="node['href']" t-out="node['text']"/>
+        <ol t-elif="node['items'] is not None">
+            <li t-foreach="node['items']" t-as="item"><t t-call="tvbo.ontology_term_node" node="item"/></li>
+        </ol>
         <t t-elif="node['rows']" t-call="tvbo.ontology_term_rows" rows="node['rows']"/>
         <t t-else="" t-out="node['text']"/>
     </template>

@@ -12,6 +12,7 @@ from typing import NamedTuple
 from urllib.parse import quote, urldefrag
 
 from rdflib import RDF, RDFS, BNode, Graph, URIRef
+from rdflib.collection import Collection
 from rdflib.namespace import DCTERMS, SKOS
 
 TERM_BASE = "https://w3id.org/tvbo/"
@@ -135,12 +136,14 @@ def _rows(graph, subject):
 
 
 def _node(graph, term):
-    """Return how the page shows `term`: an IRI links to itself, a blank node nests its own rows, a literal is its text."""
+    """Return how the page shows `term`: an IRI links to itself, an RDF list is its members in order, any other blank node nests its own rows, a literal is its text."""
+    if isinstance(term, BNode) and (term, RDF.first, None) in graph:
+        return {"text": "", "href": None, "rows": None, "items": [_node(graph, member) for member in Collection(graph, term)]}
     if isinstance(term, BNode):
-        return {"text": "", "href": None, "rows": _rows(graph, term)}
+        return {"text": "", "href": None, "rows": _rows(graph, term), "items": None}
     if isinstance(term, URIRef):
-        return {"text": _curie(graph, term), "href": str(term), "rows": None}
-    return {"text": str(term), "href": None, "rows": None}
+        return {"text": _curie(graph, term), "href": str(term), "rows": None, "items": None}
+    return {"text": str(term), "href": None, "rows": None, "items": None}
 
 
 def _curie(graph, iri):

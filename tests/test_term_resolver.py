@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from rdflib import RDF, Graph, Literal, URIRef
 from rdflib.compare import isomorphic
-from rdflib.namespace import OWL, RDFS
+from rdflib.namespace import OWL, RDFS, XSD
 from werkzeug.datastructures import MIMEAccept
 from werkzeug.http import parse_accept_header
 
@@ -37,6 +37,8 @@ tvbo:Corner a owl:Class ; rdfs:label "Corner" .
 <https://w3id.org/tvbo/Corner#upper%20right> a tvbo:Corner ; rdfs:label "upper right" .
 
 tvbo:Unrelated a owl:Class ; rdfs:label "Unrelated" .
+
+tvbo:unit a owl:DatatypeProperty ; rdfs:range [ a rdfs:Datatype ; owl:unionOf ( [ a rdfs:Datatype ; owl:oneOf ( "ms" "s" ) ] xsd:string ) ] .
 """
 
 
@@ -130,11 +132,40 @@ def test_html_view_lists_label_types_definition_rows_and_serialisations(graph):
     objects = {row["predicate"]["text"]: row["object"] for row in block["rows"]}
     restriction = {row["predicate"]["text"]: row["object"] for row in objects["rdfs:subClassOf"]["rows"]}
     assert (block["label"], block["iri"], block["anchor"]) == ("Dynamics", str(iri), None)
-    assert block["types"] == [{"text": "owl:Class", "href": str(OWL.Class), "rows": None}]
+    assert block["types"] == [{"text": "owl:Class", "href": str(OWL.Class), "rows": None, "items": None}]
     assert block["descriptions"] == ["A system of <equations> & parameters."]
-    assert objects["rdfs:seeAlso"] == {"text": "https://example.org/dynamics", "href": "https://example.org/dynamics", "rows": None}
-    assert restriction["owl:onProperty"] == {"text": "tvbo:parameters", "href": "https://w3id.org/tvbo/parameters", "rows": None}
+    assert objects["rdfs:seeAlso"] == {"text": "https://example.org/dynamics", "href": "https://example.org/dynamics", "rows": None, "items": None}
+    assert restriction["owl:onProperty"] == {"text": "tvbo:parameters", "href": "https://w3id.org/tvbo/parameters", "rows": None, "items": None}
     assert [link["href"] for link in view["serialisations"]] == [f"/ontology/Dynamics{suffix}" for suffix in (".ttl", ".jsonld", ".rdf", ".nt")]
+
+
+def _depth(node):
+    """Return how many nodes deep the page nests below `node`, through rows and list members alike."""
+    children = [row["object"] for row in node["rows"] or ()] + (node["items"] or [])
+    return 1 + max(map(_depth, children), default=0)
+
+
+def test_html_view_shows_an_rdf_list_as_its_members_in_order(graph):
+    iri = term_resolver.term_iri("unit")
+    (block,) = term_resolver.html_view(term_resolver.describe(graph, iri), iri, "unit")["blocks"]
+    (union,) = [row["object"] for row in block["rows"] if row["predicate"]["text"] == "rdfs:range"]
+    (members,) = [row["object"]["items"] for row in union["rows"] if row["predicate"]["text"] == "owl:unionOf"]
+    enumeration, string = members
+    (literals,) = [row["object"]["items"] for row in enumeration["rows"] if row["predicate"]["text"] == "owl:oneOf"]
+    assert [literal["text"] for literal in literals] == ["ms", "s"]
+    assert string == {"text": "xsd:string", "href": str(XSD.string), "rows": None, "items": None}
+    assert not any(row["predicate"]["text"] in ("rdf:first", "rdf:rest") for row in union["rows"] + enumeration["rows"])
+
+
+@pytest.mark.parametrize("length", [2, 200])
+def test_the_length_of_an_rdf_list_adds_no_nesting(length):
+    members = " ".join(f"tvbo:m{index}" for index in range(length))
+    graph = Graph().parse(data=f"@prefix tvbo: <https://w3id.org/tvbo/> . @prefix owl: <http://www.w3.org/2002/07/owl#> . tvbo:Many owl:unionOf ( {members} ) .", format="turtle")
+    iri = term_resolver.term_iri("Many")
+    (block,) = term_resolver.html_view(term_resolver.describe(graph, iri), iri, "Many")["blocks"]
+    (union,) = [row["object"] for row in block["rows"]]
+    assert len(union["items"]) == length
+    assert _depth(union) == 2
 
 
 def test_html_view_falls_back_to_the_local_name(graph):
