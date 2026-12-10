@@ -96,6 +96,10 @@ COPY --from=schemagen /opt/out/schema /tvbo/schema
 COPY scripts/reconcile_schema.py /opt/tvbo/reconcile_schema.py
 ENV TVBO_RECONCILE_PY=/opt/tvbo/reconcile_schema.py
 
+# Fail the build, not the running site, when the installed tvbo lacks a module or name the addons import.
+COPY scripts/check_tvbo_imports.py /opt/tvbo/check_tvbo_imports.py
+RUN python3 /opt/tvbo/check_tvbo_imports.py /mnt/extra-addons
+
 # Force rebuild from here when init script changes
 ARG CACHE_BUST=1
 # Copy init script

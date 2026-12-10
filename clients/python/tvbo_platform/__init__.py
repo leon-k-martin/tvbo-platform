@@ -73,9 +73,9 @@ class TVBOPlatform:
 
     def load_model(self, model_id: int):
         """Parse the model into a tvbo ``Dynamics`` object (needs tvbo installed)."""
-        from tvbo.utils import pydantic_loader
+        from tvbo.classes.dynamics import Dynamics
 
-        return pydantic_loader.loads(self.get_model_yaml(model_id), "Dynamics")
+        return Dynamics.from_string(self.get_model_yaml(model_id))
 
     def push_model(self, spec, visibility: str = "private") -> dict:
         """Save a model. ``spec`` may be YAML text, a dict, or a tvbo object."""
@@ -118,14 +118,6 @@ def _to_yaml(spec) -> str:
         import yaml
 
         return yaml.safe_dump(spec, sort_keys=False)
-    # tvbo pydantic objects serialize through the loader's dumper.
-    try:
-        from tvbo.utils import pydantic_loader
-
-        if hasattr(spec, "model_dump"):
-            return pydantic_loader.dump(spec)
-    except Exception:  # pragma: no cover - tvbo optional
-        pass
     for attr in ("to_string", "to_yaml"):
         if hasattr(spec, attr):
             return getattr(spec, attr)()

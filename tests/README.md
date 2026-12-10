@@ -12,9 +12,7 @@ Validates an experiment YAML by importing it into tvbo:
 cat experiment.yaml | .venv/bin/python tests/validate_experiment.py - --target Dynamics
 ```
 
-Exit code 0 ⇔ valid. The strict Pydantic check (`tvbo.utils.pydantic_loader`) is the
-gate; `--runtime` (`SimulationExperiment.from_string`) is advisory because it also
-resolves connectivity data files.
+Exit code 0 ⇔ valid. The strict Pydantic check (`tvbo.utils.yaml_loader` into the generated models) is the gate; `--runtime` (`SimulationExperiment.from_string`) is advisory because it also resolves connectivity data files.
 
 ## 2. Playwright e2e — `e2e/`
 

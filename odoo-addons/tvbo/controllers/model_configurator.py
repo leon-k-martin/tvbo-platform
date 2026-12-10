@@ -185,16 +185,12 @@ class ModelConfiguratorController(http.Controller):
     def api_experiment_yaml(self, experiment_id, **kwargs):
         """Export a stored experiment as schema-valid, bare TVBO YAML.
 
-        Deep-resolves the Odoo record, cleans Odoo placeholders/metadata and
-        restores schema slot names, then validates + serialises through
-        ``tvbo.utils.pydantic_loader`` (which coerces Odoo's many2many lists into
-        the schema's keyed-dict collections). The output is exactly what
-        ``SimulationExperiment.from_file`` expects.
+        Deep-resolves the Odoo record, cleans Odoo placeholders/metadata and restores schema slot names, then validates it through the addon's ``models/pydantic_loader.py`` (which folds Odoo's record shape back into tvbo's) and writes it with tvbo's ``to_yaml``. The output is exactly what ``SimulationExperiment.from_file`` expects.
         """
         try:
             import re
             import unicodedata
-            from tvbo.utils import pydantic_loader
+            from tvbo.utils import to_yaml
             from .building_blocks_api import validate_experiment
 
             exp = readable_record('tvbo.simulation_experiment', experiment_id)
@@ -208,7 +204,7 @@ class ModelConfiguratorController(http.Controller):
                     'success': False, 'error': 'validation_error', 'errors': errors,
                 })
 
-            yaml_content = pydantic_loader.dump(obj)
+            yaml_content = to_yaml(obj)
             # ASCII-safe filename: HTTP headers are Latin-1, and labels can contain
             # non-ASCII characters (e.g. em-dashes, Greek letters in bifurcation
             # experiments), which would break the Content-Disposition header.
@@ -255,7 +251,7 @@ class ModelConfiguratorController(http.Controller):
             from pathlib import Path
             import yaml as _yaml
             import tvbo
-            from tvbo.utils import pydantic_loader
+            from tvbo.utils import to_dict
             from tvbo.classes.experiment import SimulationExperiment
             from tvbo.classes.network import Network
             from .building_blocks_api import validate_experiment
@@ -269,7 +265,7 @@ class ModelConfiguratorController(http.Controller):
             if errors:
                 return _err(422, {'success': False, 'error': 'validation_error', 'errors': errors})
 
-            spec = _yaml.safe_load(pydantic_loader.dump(obj))
+            spec = to_dict(obj)
             for k in ('label', 'description'):  # not 'name' — schema identifier slot
                 if kwargs.get(k):
                     spec[k] = kwargs[k]

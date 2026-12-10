@@ -7,12 +7,7 @@ review / future work.
 
 ### Experiment Builder (assemble → validate → YAML)
 - Renamed **Model Builder → Experiment Builder** (navbar, page title, template).
-- `tvbo.utils.pydantic_loader` (in the tvbo repo) is the single trustworthy validator:
-  normalizes TVBO's keyed-dict YAML (key→identifier injection), coerces Odoo's
-  list/object/Text forms to the schema shape, strips file-envelope keys, and (for the
-  DB export) drops platform-only fields via `drop_unknown=True`. Strict
-  (`extra="forbid"`) so hand-authored input still rejects typos. Tests:
-  `tvbo/tests/test_pydantic_loader.py` (222 passed).
+- `odoo-addons/tvbo/models/pydantic_loader.py` (moved from tvbo, which dropped it in 0.9.2) is the single trustworthy validator: it coerces Odoo's list/object/Text forms to the schema shape, strips file-envelope keys, and (for the DB export) drops platform-only fields via `drop_unknown=True`; tvbo's own models read the keyed-dict YAML. Strict (`extra="forbid"`) so hand-authored input still rejects typos.
 - Backend endpoints all go through `pydantic_loader`: `/experiment/serialize`
   (assemble→validate→bare YAML), `/experiment/<id>/yaml`, `/experiment/<id>/spec`
   (validated JSON the builder hydrates from), `/instances/<class>/<id>/spec`

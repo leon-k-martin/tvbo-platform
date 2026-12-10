@@ -845,17 +845,7 @@
     };
   }
 
-  // =========================================================================
-  // tvbo-native experiment assembly + server-side validation
-  // -------------------------------------------------------------------------
-  // The LinkML schema is the single source of truth. We assemble a
-  // schema-shaped SimulationExperiment (keyed-dict collections, bare top
-  // level) and let the server (tvbo.utils.pydantic_loader) validate it. The
-  // loaded library experiment — fetched already-validated from
-  // /experiment/<id>/spec — is the base; the builder overlays the user's
-  // edits on top, so "load + tweak + download" preserves full fidelity while
-  // "from scratch" still produces valid YAML.
-  // =========================================================================
+  /* Experiment assembly: a schema-shaped SimulationExperiment (keyed-dict collections, bare top level) that the server validates with models/pydantic_loader.py. The library experiment fetched from /experiment/<id>/spec is the base and the user's edits are laid over it, so "load + tweak + download" keeps every field and "from scratch" still produces valid YAML. */
 
   function byId(id) { return document.getElementById(id); }
 

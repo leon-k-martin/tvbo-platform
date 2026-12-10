@@ -6,7 +6,7 @@ data to the platform database:
 
     tvbo/database/<category>/*.yaml
         -> tvbo.data.registry (enumerate/resolve)
-        -> tvbo.utils.pydantic_loader (validate against the schema)
+        -> tvbo.utils.yaml_loader (validate against tvbo's Pydantic models)
         -> recursive Odoo create()
 
 Because the Odoo models are generated from the same LinkML schema (alias-aware), the validated pydantic field names line up 1:1 with the Odoo fields — the only remapping needed is the generator's ``RENAMED_SLOTS`` for slots named after Odoo's record API (e.g. id->record_id, env->record_env). Enums are seeded from the generated pydantic Enum classes so the values stored in lookup models are exactly the values the data uses.
@@ -249,12 +249,14 @@ def _seed_enums(env, datamodel):
     _logger.info("tvbo ingest: seeded %d enum values", seeded)
 
 
-def _ground_truth(pydantic_loader, path, pyd_cls_name):
-    """The ground-truth file at *path* as a plain dict. Fields the generated schema does not model yet (schema drift, reported by ``scripts/schema_drift.py``) are dropped, because one unknown field would otherwise fail validation and lose the whole record."""
-    return pydantic_loader.load(path, pyd_cls_name, drop_unknown=True).model_dump(mode="python", by_alias=True, exclude_none=True)
+def _ground_truth(path, pyd_cls_name):
+    """The ground-truth file at *path* as a plain dict, loaded strictly by tvbo itself: schema and data ship in the same tvbo release, so a field the schema lacks is a tvbo bug, which fails that record into the audit log (and ``scripts/schema_drift.py`` names it)."""
+    from tvbo.datamodel import pydantic as datamodel
+    from tvbo.utils import yaml_loader
+    return yaml_loader.load(path, getattr(datamodel, pyd_cls_name)).model_dump(mode="python", by_alias=True, exclude_none=True)
 
 
-def _refill_axis_parameters(env, registry, pydantic_loader):
+def _refill_axis_parameters(env, registry):
     """Refill the empty ``parameter`` of exploration axes on ingested experiments from ground truth, matching each exploration by name and its axes by order; an exploration whose axis count no longer matches is logged and left alone. The seed skips experiments it already has, so this is what repairs an ingested axis whose value was lost."""
     refilled = 0
     for name, path in _entries(registry, "SimulationExperiment"):
@@ -263,7 +265,7 @@ def _refill_axis_parameters(env, registry, pydantic_loader):
         if not broken:
             continue
         try:
-            data = _ground_truth(pydantic_loader, str(path), "SimulationExperiment")
+            data = _ground_truth(str(path), "SimulationExperiment")
         except Exception as exc:  # noqa: BLE001
             _audit(f"SimulationExperiment/{name}: axis refill FAILED: {type(exc).__name__}: {exc}")
             continue
@@ -294,13 +296,8 @@ def _refill_study_details(env):
 
 def seed_database(env):
     """Post-install entry point: seed enums + building blocks from ground truth."""
-    try:
-        from tvbo.data import registry
-        from tvbo.datamodel import pydantic as datamodel
-        from tvbo.utils import pydantic_loader
-    except ImportError as exc:  # pragma: no cover
-        _logger.error("tvbo package unavailable; skipping ingestion: %s", exc)
-        return
+    from tvbo.data import registry
+    from tvbo.datamodel import pydantic as datamodel
 
     _seed_enums(env, datamodel)
     _audit("enums seeded")
@@ -343,7 +340,7 @@ def seed_database(env):
                             skipped += 1
                             continue
                         marker.unlink()
-                    data = _ground_truth(pydantic_loader, str(path), pyd_cls_name)
+                    data = _ground_truth(str(path), pyd_cls_name)
                     # Adopt a pre-external-id row only when the natural key names exactly one row and no marker owns it, since keys repeat (two experiments declare id=1, twenty atlases and every network's nested atlas are named Schaefer2018).
                     kf, kv = _natural_key(Model, data)
                     prior = Model.search([(kf, "=", kv)], limit=2) if kf else None
@@ -367,7 +364,7 @@ def seed_database(env):
                 _audit(f"{category}/{name} FAILED: {type(exc).__name__}: {exc}")
         _audit(f"{model_name} -> {ok} created, {skipped} already present / {len(entries)} total")
         total += ok
-    _refill_axis_parameters(env, registry, pydantic_loader)
+    _refill_axis_parameters(env, registry)
     _refill_study_details(env)
     _audit(f"DONE: {total} building-block records created this run")
     comp = kg_completeness(env)

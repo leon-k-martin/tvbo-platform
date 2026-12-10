@@ -5,8 +5,7 @@ This is the source of truth the e2e suite uses to assert that YAML produced by
 the platform's model builder is *really* valid — i.e. that tvbo itself accepts
 it. Validation runs through two tvbo-native paths:
 
-1. ``tvbo.utils.pydantic_loader`` — strict Pydantic datamodel
-   (``extra="forbid"``). Always run. This is the trustworthy structural check.
+1. ``tvbo.utils.yaml_loader`` into the strict Pydantic datamodel (``extra="forbid"``). Always run. This is the trustworthy structural check.
 2. ``tvbo.classes.experiment.SimulationExperiment.from_string`` — the full
    runtime loader (LinkML dataclasses + ontology enrichment). Run when
    ``--runtime`` is passed and its (heavier) deps are importable.
@@ -34,15 +33,16 @@ def _read_source(path: str) -> str:
 
 
 def validate_pydantic(yaml_text: str, target: str) -> dict:
-    """Strict Pydantic validation via tvbo.utils.pydantic_loader."""
+    """Strict Pydantic validation via tvbo.utils.yaml_loader."""
     try:
-        from tvbo.utils import pydantic_loader
+        from tvbo.datamodel import pydantic as datamodel
+        from tvbo.utils import yaml_loader
         from pydantic import ValidationError
     except ImportError as exc:  # pragma: no cover - environment issue
         return {"path": "pydantic", "ok": False, "error": f"import_error: {exc}"}
 
     try:
-        obj = pydantic_loader.loads(yaml_text, target)
+        obj = yaml_loader.loads(yaml_text, getattr(datamodel, target))
     except ValidationError as ve:
         return {
             "path": "pydantic",

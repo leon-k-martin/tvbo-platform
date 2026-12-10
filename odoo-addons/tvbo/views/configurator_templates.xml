@@ -509,12 +509,6 @@
                                          data-sde-slot="environment"
                                          data-sde-multivalued="false"></div>
                                     <hr/>
-                                    <h6 class="mt-3">Software Requirements</h6>
-                                    <div id="softwareContent"
-                                         data-sde-class="SoftwareRequirement"
-                                         data-sde-slot="software"
-                                         data-sde-multivalued="false"></div>
-                                    <hr/>
                                     <h6 class="mt-3">Dataset</h6>
                                     <div id="datasetContent"
                                          data-sde-class="Dataset"
@@ -957,8 +951,7 @@
                             const loadSelect = document.getElementById('loadExistingExperiment');
                             const experimentId = loadSelect ? loadSelect.value : null;
                             try {
-                                // Single source of truth: assemble a schema-shaped spec and
-                                // validate/serialise it server-side via tvbo.utils.pydantic_loader.
+                                // Single source of truth: assemble a schema-shaped spec and validate/serialise it server-side via the addon's pydantic_loader.
                                 let header = '';
                                 let yamlText = '';
 

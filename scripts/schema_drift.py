@@ -23,29 +23,28 @@ _INGEST = [
     ("GraphGenerator", "GraphGenerator"), ("BrainAtlas", "BrainAtlas"), ("Network", "Network"),
     ("Observation", "Observation"), ("Continuation", "Continuation"), ("Study", "Study"),
     ("SimulationExperiment", "SimulationExperiment"), ("SimulationTool", "SimulationTool"),
+    ("Function", "Function"), ("Theme", "Theme"),
 ]
 
-_EXTRA_RE = re.compile(r"\n\s*([A-Za-z0-9_.\[\]]+)\s*\n\s*Extra inputs are not permitted")
+_NO_KEY_RE = re.compile(r"has no key (.*)")
+_KEY_RE = re.compile(r"'([^']+)'(?: \(did you mean '[^']*'\?\))?")
 
 
 def _extra_fields(exc):
-    """Dotted field paths flagged 'extra_forbidden' in a pydantic error (only)."""
-    errs = getattr(exc, "errors", None)
-    if callable(errs):
-        try:
-            paths = [".".join(str(p) for p in e.get("loc", ()))
-                     for e in exc.errors() if e.get("type") == "extra_forbidden"]
-            if paths:
-                return paths
-        except Exception:  # noqa: BLE001
-            pass
-    return _EXTRA_RE.findall(str(exc))
+    """Dotted paths of the keys a pydantic error rejects as undeclared, read from tvbo's ``<Class> has no key 'k'`` value errors."""
+    paths = []
+    for e in exc.errors() if callable(getattr(exc, "errors", None)) else ():
+        loc = [str(p) for p in e.get("loc", ())]
+        if unknown := _NO_KEY_RE.search(e.get("msg", "")):
+            paths.extend(".".join(loc + [key]) for key in _KEY_RE.findall(unknown.group(1)))
+    return paths
 
 
 def main():
     try:
         from tvbo.data import registry
-        from tvbo.utils import pydantic_loader
+        from tvbo.datamodel import pydantic as datamodel
+        from tvbo.utils import yaml_loader
     except ImportError as exc:  # pragma: no cover
         print("tvbo not importable:", exc)
         return 0
@@ -56,15 +55,15 @@ def main():
 
     for cls, cat in _INGEST:
         try:
-            names = registry.list_entries(cat)
+            files = [e["path"] for e in registry.list_entries_with_metadata(cat)]
         except Exception as exc:  # noqa: BLE001
             print(f"  [{cat}] list failed: {exc}")
             continue
         cat_drift = 0
-        for name in names:
+        for path in files:
             total += 1
             try:
-                pydantic_loader.load(str(registry.resolve(cat, name)), cls, drop_unknown=False)
+                yaml_loader.load(str(path), getattr(datamodel, cls))
             except Exception as exc:  # noqa: BLE001
                 extras = _extra_fields(exc)
                 if extras:
@@ -72,8 +71,8 @@ def main():
                     cat_drift += 1
                     for p in extras:
                         field_tally[f"{cls}.{p}"] += 1
-                    print(f"  DRIFT {cat}/{name}: {', '.join(sorted(set(extras)))}")
-        per_category[cat] = (cat_drift, len(names))
+                    print(f"  DRIFT {cat}/{path.stem}: {', '.join(sorted(set(extras)))}")
+        per_category[cat] = (cat_drift, len(files))
 
     print("\n==== schema-drift summary ====")
     for cat, (d, n) in per_category.items():

@@ -142,7 +142,7 @@
             facts: [value('kind', 'Family'), flag('directed', 'Directed'), names('parameters', 'Parameters'), names('bindings', 'Bindings'), value('seed', 'Seed')],
         }),
         continuation: kgType('Continuation', 'fa-solid fa-route', ['#5ee7df', '#b490ca'], {
-            facts: [names('dynamics', 'Model'), names('algorithm', 'Algorithm'), names('free_parameters', 'Free parameter'), names('branches', 'Branches'), names('software', 'Software'), usedBy('experiment', 'In experiment')],
+            facts: [names('dynamics', 'Model'), names('algorithm', 'Algorithm'), names('free_parameters', 'Free parameter'), names('branches', 'Branches'), usedBy('experiment', 'In experiment')],
         }),
         observation: kgType('Observation', 'fa-solid fa-binoculars', ['#11998e', '#38ef7d'], {
             builder: 'observation',

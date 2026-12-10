@@ -382,7 +382,6 @@
                         <field name="algorithms"/>
                         <field name="environment"/>
                         <field name="execution"/>
-                        <field name="software"/>
                         <field name="additional_equations"/>
                         <field name="references"/>
                     </group>

@@ -372,7 +372,7 @@ def validate_experiment(rec_id, depth=8):
     by the YAML download, the JSON ``/spec`` endpoint and anything else that
     needs a validated experiment.
     """
-    from tvbo.utils import pydantic_loader
+    from ..models import pydantic_loader
     from pydantic import ValidationError
 
     data = experiment_to_schema_dict(rec_id, depth=depth)
@@ -391,7 +391,7 @@ def validate_instance(class_name, rec_id, depth=6):
     """Validate any single building block (Dynamics, Network, Coupling, ...) by
     class + id, returning ``(pydantic_obj, errors)`` like :func:`validate_experiment`.
     Lets the Experiment Builder seed a new experiment from a Knowledge-Graph card."""
-    from tvbo.utils import pydantic_loader
+    from ..models import pydantic_loader
     from pydantic import ValidationError
 
     model_name = _class_to_odoo_model(class_name)
@@ -543,13 +543,7 @@ class BuildingBlocksController(http.Controller):
     def api_experiment_serialize(self, **kwargs):
         """Validate assembled experiment JSON and return schema-correct YAML.
 
-        This is the single source of truth for the builder's YAML download,
-        "Copy" buttons and live preview. Validation goes through
-        ``tvbo.utils.pydantic_loader`` (strict Pydantic, ``extra="forbid"``),
-        which normalises TVBO's keyed-dict collections (``parameters: {a: ...}``
-        -> ``name: a``) and strips file-envelope keys before validating. The
-        emitted YAML is *bare* (``id`` at the top level), exactly the shape
-        ``SimulationExperiment.from_file`` / ``from_string`` expect.
+        This is the single source of truth for the builder's YAML download, "Copy" buttons and live preview. Validation goes through the addon's ``models/pydantic_loader.py`` into tvbo's strict models (``extra="forbid"``), which read TVBO's keyed-dict collections (``parameters: {a: ...}`` -> ``name: a``) and drop file-envelope keys; tvbo's ``to_yaml`` writes the result. The emitted YAML is *bare* (``id`` at the top level), exactly the shape ``SimulationExperiment.from_file`` / ``from_string`` expect.
 
         Body: {
           "experiment": {...},                 # required
@@ -558,8 +552,9 @@ class BuildingBlocksController(http.Controller):
         }
         """
         try:
-            from tvbo.utils import pydantic_loader
+            from ..models import pydantic_loader
             from pydantic import ValidationError
+            from tvbo.utils import to_yaml
 
             payload = kwargs.get('experiment')
             if payload is None:
@@ -588,7 +583,7 @@ class BuildingBlocksController(http.Controller):
             return {
                 'success': True,
                 'format': 'yaml',
-                'yaml': pydantic_loader.dump(obj),
+                'yaml': to_yaml(obj),
             }
         except ImportError as e:
             _logger.error('tvbo package missing: %s', e)

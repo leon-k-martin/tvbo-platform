@@ -148,19 +148,19 @@ class TVBOApi(http.Controller):
         return self._serialized(obj, errors, format, f'experiment_{experiment_id}')
 
     def _serialized(self, obj, errors, fmt, filename):
-        from tvbo.utils import pydantic_loader
+        from tvbo.utils import to_yaml
         if errors:
             return self._resp({'error': 'validation_error', 'errors': errors}, status=422)
         if fmt == 'json':
             return self._resp(
                 {'data': obj.model_dump(mode='json', by_alias=True, exclude_none=True)})
-        return self._yaml(pydantic_loader.dump(obj), filename)
+        return self._yaml(to_yaml(obj), filename)
 
     # ------------------------------------------------------------------ #
     # Push (save from Python)
     # ------------------------------------------------------------------ #
     def _push(self, class_name, model_name, share_field, user):
-        from tvbo.utils import pydantic_loader
+        from ..models import pydantic_loader
         from ..models.ingest import _create_record
 
         raw = request.httprequest.get_data(as_text=True) or ''
