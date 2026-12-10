@@ -6,12 +6,7 @@
 # there is nothing to keep in sync by hand. Heavy computations run in a separate
 # tvbo container via API.
 #
-# The schema is fetched from the tvbo GitHub repo (a sparse checkout of schema/),
-# NOT from the installed wheel — the wheel doesn't ship it. "Follow latest" =
-# build against TVBO_SCHEMA_REF (default: main). The fetched YAMLs are also staged
-# into the runtime image for /tvbo/api/kg/schema. To freeze for a release, pass
-# --build-arg TVBO_SCHEMA_REF=<tag> (and optionally --build-arg TVBO_VERSION=X.Y.Z
-# to pin the runtime tvbo package).
+# The schema is fetched from the tvbo GitHub repo (a sparse checkout of schema/), NOT from the installed wheel — the wheel doesn't ship it. "Follow latest" = build against TVBO_SCHEMA_REF (default: main). The fetched YAMLs are also staged into the runtime image for /tvbo/api/configurator/schema. To freeze for a release, pass --build-arg TVBO_SCHEMA_REF=<tag> (and optionally --build-arg TVBO_VERSION=X.Y.Z to pin the runtime tvbo package).
 
 ARG TVBO_SCHEMA_REPO=https://github.com/virtual-twin/tvbo
 ARG TVBO_SCHEMA_REF=main
@@ -70,19 +65,11 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 ENV UV_SYSTEM_PYTHON=1 \
     UV_BREAK_SYSTEM_PACKAGES=1
 
-# Install the tvbo package (for model loading and the REST API; not heavy compute).
-# No linkml here — the runtime never generates. Unpinned = follow the latest PyPI
-# release (same "follow latest" intent as the schema fetch above); optionally pin
-# with --build-arg TVBO_VERSION=X.Y.Z to freeze a release.
-#
-# CACHE_BUST (=${github.sha} in CI) is declared *before* this RUN on purpose: it
-# invalidates the install layer on every build so a newly published tvbo is
-# actually picked up. Without it, buildx would reuse the cached layer and the
-# --reinstall would never re-execute, silently pinning whatever version was first
-# built. Keep this ARG above the RUN.
+# Latest tvbo from PyPI unless TVBO_VERSION pins it, reinstalled each build because CACHE_BUST sits above the RUN; linkml-runtime gives /tvbo/api/configurator/schema its SchemaView, imported here so a missing one fails the build.
 ARG TVBO_VERSION
 ARG CACHE_BUST
-RUN uv pip install --reinstall typing-extensions holidays "rdflib>=7" pybtex "tvbo${TVBO_VERSION:+==$TVBO_VERSION}"
+RUN uv pip install --reinstall typing-extensions holidays "rdflib>=7" pybtex "linkml-runtime>=1.12.1" "tvbo${TVBO_VERSION:+==$TVBO_VERSION}" \
+    && python3 -c "from linkml_runtime.utils.schemaview import SchemaView"
 
 # Re-run on every build (after CACHE_BUST) to take Ubuntu security updates, and drop end-of-life Node 18, which Odoo uses only for rtlcss (right-to-left CSS) and lessc (.less assets, none in Odoo 19 or tvbo).
 RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/rtlcss \
@@ -101,8 +88,7 @@ COPY --from=schemagen /opt/out/tvbo/models/schema_models.py \
 COPY --from=schemagen /opt/out/tvbo/security/ir.model.access.csv \
      /mnt/extra-addons/tvbo/security/ir.model.access.csv
 
-# Stage the schema YAMLs where building_blocks_api._locate_schema_file() looks, so
-# the runtime /tvbo/api/kg/schema endpoint resolves the same ground truth.
+# Stage the schema YAMLs where building_blocks_api._locate_schema_file() looks, so /tvbo/api/configurator/schema resolves the same ground truth.
 COPY --from=schemagen /opt/out/schema /tvbo/schema
 
 # Version-independent schema reconciler, run before/after every -u tvbo by
