@@ -510,8 +510,10 @@ if [ "${TVBO_WARMUP:-1}" = "1" ]; then
 fi
 
 log "Starting Odoo server on port 8069..."
+# Odoo's memory limits measure virtual size, which JAX alone takes to 2.5 GB, so they stay off by default and the pod's memory limit guards real memory.
 exec odoo -d "$DB_NAME" \
   --db_host="$DB_HOST" --db_user="$DB_USER" --db_password="$DB_PASSWORD" \
   --db-filter="^${DB_NAME}$" \
   --log-level=${ODOO_LOG_LEVEL:-info} \
+  --limit-memory-soft="${ODOO_LIMIT_MEMORY_SOFT:-0}" --limit-memory-hard="${ODOO_LIMIT_MEMORY_HARD:-0}" \
   "$@"
