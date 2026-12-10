@@ -25,7 +25,7 @@
                             <p class="tvbo-card-actions">
                                 <a class="btn btn-sm btn-primary" t-att-href="browse">Open in the knowledge graph</a>
                                 <a t-if="item" id="kg-builder" class="btn btn-sm btn-outline-primary" hidden="hidden">Open in the builder</a>
-                                <a t-if="item and item['type'] == 'experiment'" class="btn btn-sm btn-outline-primary" t-att-href="'/tvbo/api/configurator/experiment/%s/yaml' % item['id']">Download YAML</a>
+                                <a t-if="item" class="btn btn-sm btn-outline-primary" t-att-href="'/tvbo/kg/%s/%s/yaml' % (item['type'], item['id'])" title="Load it in Python with tvbo">Download YAML</a>
                                 <span t-if="serialisations">RDF: <t t-foreach="serialisations" t-as="serialisation"><a t-att-href="serialisation['href']" t-out="serialisation['title']"/><t t-if="not serialisation_last">, </t></t></span>
                             </p>
                         </div>

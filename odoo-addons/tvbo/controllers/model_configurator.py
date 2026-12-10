@@ -9,6 +9,20 @@ from .building_blocks_api import SCHEMA_MODELS, readable_record
 _logger = logging.getLogger(__name__)
 
 
+def yaml_attachment(obj, name):
+    """*obj*, a validated tvbo object, written with tvbo's ``to_yaml`` as a file download named after *name*, reduced to ASCII because HTTP headers are Latin-1 and labels can hold em-dashes or Greek letters."""
+    import re
+    import unicodedata
+    from tvbo.utils import to_yaml
+
+    ascii_name = unicodedata.normalize('NFKD', name).encode('ascii', 'ignore').decode('ascii')
+    filename = re.sub(r'[^\w.-]+', '_', ascii_name).strip('_') or 'record'
+    return request.make_response(to_yaml(obj), headers=[
+        ('Content-Type', 'application/x-yaml; charset=utf-8'),
+        ('Content-Disposition', f'attachment; filename="{filename}.yaml"'),
+    ])
+
+
 class ModelConfiguratorController(http.Controller):
 
     @http.route('/tvbo/configurator', type='http', auth='public', website=True)
@@ -188,9 +202,6 @@ class ModelConfiguratorController(http.Controller):
         Deep-resolves the Odoo record, cleans Odoo placeholders/metadata and restores schema slot names, then validates it through the addon's ``models/pydantic_loader.py`` (which folds Odoo's record shape back into tvbo's) and writes it with tvbo's ``to_yaml``. The output is exactly what ``SimulationExperiment.from_file`` expects.
         """
         try:
-            import re
-            import unicodedata
-            from tvbo.utils import to_yaml
             from .building_blocks_api import validate_experiment
 
             exp = readable_record('tvbo.simulation_experiment', experiment_id)
@@ -203,21 +214,7 @@ class ModelConfiguratorController(http.Controller):
                 return self._json_response({
                     'success': False, 'error': 'validation_error', 'errors': errors,
                 })
-
-            yaml_content = to_yaml(obj)
-            # ASCII-safe filename: HTTP headers are Latin-1, and labels can contain
-            # non-ASCII characters (e.g. em-dashes, Greek letters in bifurcation
-            # experiments), which would break the Content-Disposition header.
-            raw_name = exp.label or exp.name or 'experiment'
-            ascii_name = unicodedata.normalize('NFKD', raw_name).encode('ascii', 'ignore').decode('ascii')
-            filename = re.sub(r'[^\w.-]+', '_', ascii_name).strip('_') or 'experiment'
-            return request.make_response(
-                yaml_content,
-                headers=[
-                    ('Content-Type', 'application/x-yaml; charset=utf-8'),
-                    ('Content-Disposition', f'attachment; filename="{filename}.yaml"'),
-                ]
-            )
+            return yaml_attachment(obj, exp.label or exp.name or 'experiment')
         except ImportError as e:
             _logger.error(f"tvbo package not available: {e}")
             return self._json_response({'success': False, 'error': 'tvbo package not installed'})

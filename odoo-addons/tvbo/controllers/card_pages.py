@@ -10,7 +10,10 @@ from odoo import http
 from odoo.http import request
 
 from ..models import ingest
+from .assets import json_payload
+from .building_blocks_api import readable_record, validate_experiment, validate_instance
 from .kg_api import _KG_ENTITY_CONFIG, _KG_TYPE_BY_MODEL, KnowledgeGraphAPI
+from .model_configurator import yaml_attachment
 
 
 def record_item(entity_type, record_id):
@@ -52,6 +55,21 @@ class CardPages(http.Controller):
         if item["page"] != request.httprequest.path:
             return request.redirect(item["page"], code=302)
         return request.render("tvbo.ontology_term", values(item["title"], request.httprequest.base_url, item=item))
+
+    @http.route("/tvbo/kg/<string:entity_type>/<int:record_id>/yaml", type="http", auth="public", methods=["GET"])
+    def card_yaml(self, entity_type, record_id, **kw):
+        """One knowledge-graph record as the YAML file tvbo loads (``Dynamics.from_file`` and the like), checked against the schema; 404 for a record the user may not see, 422 with the schema's errors for one that does not satisfy it."""
+        model_name = _KG_ENTITY_CONFIG.get(entity_type, {}).get("model")
+        record = model_name and readable_record(model_name, record_id)
+        if not record:
+            return request.not_found()
+        if model_name == "tvbo.simulation_experiment":
+            obj, errors = validate_experiment(record_id)
+        else:
+            obj, errors = validate_instance("".join(part.title() for part in model_name.removeprefix("tvbo.").split("_")), record_id)
+        if errors:
+            return json_payload({"error": "validation_error", "errors": errors}, status=422)
+        return yaml_attachment(obj, record.display_name or f"{entity_type}_{record_id}")
 
 
 def item_at(path):

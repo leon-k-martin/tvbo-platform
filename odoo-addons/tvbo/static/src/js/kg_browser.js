@@ -901,6 +901,10 @@ class KnowledgeGraphBrowser {
 
     downloadItem(item) {
         if (!item) return;
+        if (item.type !== 'ontology') {
+            window.location.href = `/tvbo/kg/${item.type}/${item.id}/yaml`; // the record as tvbo loads it, checked against the schema
+            return;
+        }
         const { related, used_by, copies, ...record } = item; // the page's own link summaries are not part of the record
         const yaml = this.objectToYAML(record);
         const filename = (item.title || item.name || 'item').replace(/\s+/g, '_') + '.yaml';
