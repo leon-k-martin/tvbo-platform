@@ -7,80 +7,175 @@
                 <link t-foreach="serialisations" t-as="serialisation" rel="alternate" t-att-type="serialisation['media_type']" t-att-href="serialisation['href']"/>
             </t>
             <div id="wrap" class="tvbo-card-page">
-                <link rel="stylesheet" href="/tvbo/z/src/css/kg_components.css?v=3"/>
-                <link rel="stylesheet" href="/tvbo/z/src/css/card_page.css?v=2"/>
+                <link rel="stylesheet" href="/tvbo/z/src/css/kg_components.css?v=5"/>
+                <link rel="stylesheet" href="/tvbo/z/src/css/card_page.css?v=15"/>
+                <t t-set="term" t-value="blocks[0] if blocks else None"/>
                 <div class="container py-4">
-                    <p class="tvbo-card-trail"><a href="/tvbo/kg">Knowledge Graph</a><t t-if="item"> · <span id="kg-type"/></t></p>
-                    <header class="tvbo-card-head">
-                        <img t-if="item and item.get('thumbnail')" class="tvbo-card-thumb" t-att-src="item['thumbnail']" alt=""/>
-                        <div>
-                            <h1 t-out="title"/>
-                            <p class="tvbo-card-iri"><code t-out="iri"/></p>
-                            <p t-if="blocks and blocks[0]['parents']">Subclass of:
-                                <t t-foreach="blocks[0]['parents']" t-as="parent"><t t-call="tvbo.ontology_term_node" node="parent"/><t t-if="not parent_last">, </t></t>
-                            </p>
-                            <p t-if="blocks and blocks[0]['types']">Type:
-                                <t t-foreach="blocks[0]['types']" t-as="rdf_type"><t t-call="tvbo.ontology_term_node" node="rdf_type"/><t t-if="not rdf_type_last">, </t></t>
-                            </p>
-                            <p class="tvbo-card-actions">
-                                <a class="btn btn-sm btn-primary" t-att-href="browse">Open in the knowledge graph</a>
-                                <a t-if="item" id="kg-builder" class="btn btn-sm btn-outline-primary" hidden="hidden">Open in the builder</a>
-                                <a t-if="item" class="btn btn-sm btn-outline-primary" t-att-href="'/tvbo/kg/%s/%s/yaml' % (item['type'], item['id'])" title="Load it in Python with tvbo">Download YAML</a>
-                                <span t-if="serialisations">RDF: <t t-foreach="serialisations" t-as="serialisation"><a t-att-href="serialisation['href']" t-out="serialisation['title']"/><t t-if="not serialisation_last">, </t></t></span>
-                            </p>
+                    <nav aria-label="Breadcrumb" class="tvbo-card-trail"><a href="/tvbo/kg">Knowledge Graph</a><t t-if="item"> › <span id="kg-type"/></t></nav>
+                    <header t-attf-class="tvbo-card-hero #{'tvbo-card-hero--graph' if graphs else ''}">
+                        <div class="tvbo-card-intro">
+                            <div class="tvbo-card-titlebar">
+                                <img t-if="item and item.get('thumbnail')" class="tvbo-card-thumb" t-att-src="item['thumbnail']" t-att-alt="'Preview of %s' % title"/>
+                                <div>
+                                    <h1 t-att-class="'tvbo-card-title--long' if len(title) &gt; 60 else None" t-out="title"/>
+                                    <p t-if="term and term['alt_labels']" class="tvbo-card-also">Also called <t t-out="', '.join(term['alt_labels'])"/></p>
+                                </div>
+                            </div>
+                            <dl t-if="term" class="tvbo-card-facts">
+                                <t t-if="term['types']"><dt>Type</dt><dd><t t-foreach="term['types']" t-as="rdf_type"><t t-call="tvbo.ontology_term_node" node="rdf_type"/><t t-if="not rdf_type_last">, </t></t></dd></t>
+                                <t t-if="term['parents']"><dt>Subclass of</dt><dd><t t-foreach="term['parents']" t-as="parent"><t t-call="tvbo.ontology_term_node" node="parent"/><t t-if="not parent_last">, </t></t></dd></t>
+                                <dt>Identifier</dt>
+                                <dd class="tvbo-card-iri"><code><t t-foreach="iri.split('/')" t-as="part"><t t-out="part"/><t t-if="not part_last">/<wbr/></t></t></code><button type="button" class="tvbo-copy" t-att-data-copy="iri" aria-label="Copy the identifier" title="Copy"><svg class="tvbo-icon tvbo-icon-copy" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5h-5a1.5 1.5 0 0 0-1.5 1.5v5a1.5 1.5 0 0 0 1.5 1.5h.5"/></svg><svg class="tvbo-icon tvbo-icon-done" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.25 3.25L13 5"/></svg></button><span class="visually-hidden" aria-live="polite"/></dd>
+                            </dl>
+                            <div class="tvbo-card-actions">
+                                <a t-if="not graphs" class="btn btn-primary" t-att-href="browse">Open in the knowledge graph</a>
+                                <a t-if="item" id="kg-builder" class="btn btn-outline-secondary" hidden="hidden">Open in the builder</a>
+                                <div class="dropdown">
+                                    <button type="button" class="btn btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">Download</button>
+                                    <ul class="dropdown-menu">
+                                        <t t-if="item">
+                                            <li><h6 class="dropdown-header">Specification</h6></li>
+                                            <li><a class="dropdown-item" t-att-href="'/tvbo/kg/%s/%s/yaml' % (item['type'], item['id'])">YAML for tvbo (.yaml)</a></li>
+                                        </t>
+                                        <t t-if="item and item.get('report_url')">
+                                            <li><hr class="dropdown-divider"/></li>
+                                            <li><h6 class="dropdown-header">Report</h6></li>
+                                            <li><a class="dropdown-item" t-att-href="item['report_url']" t-att-download="'%s.md' % item['name']">Markdown (.md)</a></li>
+                                        </t>
+                                        <t t-if="code_formats">
+                                            <li><hr class="dropdown-divider"/></li>
+                                            <li><h6 class="dropdown-header">Code</h6></li>
+                                            <li t-foreach="code_formats" t-as="code_format"><a class="dropdown-item" t-att-href="'/tvbo/kg/%s/%s/code/%s' % (item['type'], item['id'], code_format[0])"><t t-out="code_format[1]"/> (<t t-out="code_format[2]"/>)</a></li>
+                                        </t>
+                                        <t t-if="serialisations">
+                                            <li t-if="item"><hr class="dropdown-divider"/></li>
+                                            <li><h6 class="dropdown-header">Ontology (RDF)</h6></li>
+                                            <li t-foreach="serialisations" t-as="serialisation"><a class="dropdown-item" t-att-href="serialisation['href']" t-att-type="serialisation['media_type']"><t t-out="serialisation['title']"/> (<t t-out="serialisation['suffix']"/>)</a></li>
+                                        </t>
+                                    </ul>
+                                </div>
+                            </div>
+                            <t t-if="not referenced_by">
+                                <p t-if="item and item.get('description')" class="lead" t-out="item['description']"/>
+                                <t t-elif="term"><p t-foreach="term['descriptions'][:1]" t-as="text" class="lead" t-out="text"/></t>
+                            </t>
                         </div>
+                        <figure t-if="graphs" class="tvbo-card-graph">
+                            <div class="tvbo-graph-frame" t-att-data-graph="graphs_json['neighbourhood']"><t t-call="tvbo.ontology_term_graph" drawing="graphs['neighbourhood']" label="'Where %s sits in the ontology' % title"/></div>
+                            <figcaption>
+                                <p class="tvbo-graph-selection" aria-live="polite">Where it sits in the ontology. Open a box, or expand it with ⊕.</p>
+                                <a class="btn btn-primary" t-att-href="browse">Open in the knowledge graph</a>
+                            </figcaption>
+                        </figure>
                     </header>
 
                     <t t-if="referenced_by">
                         <section t-foreach="references" t-as="group" class="tvbo-card-references">
-                            <h2><t t-out="group['heading']"/> (<t t-out="group['total']"/>)</h2>
+                            <p class="tvbo-card-back"><a t-att-href="'/ontology/%s#%s' % (name, 'ontology' if group['hierarchy'] else 'relations')">Back to <t t-out="title"/></a></p>
+                            <h2><t t-out="group['heading']"/></h2>
+                            <p class="tvbo-card-count">Terms that point at <t t-out="title"/> through the property <code t-out="group['property']"/>: <t t-out="'{:,}'.format(group['total'])"/>.</p>
+                            <input t-if="group['total'] &gt; 30" type="search" class="tvbo-card-filter" placeholder="Filter by name" aria-label="Filter the list by name"/>
                             <ul class="tvbo-card-members">
                                 <li t-foreach="group['members']" t-as="member"><t t-call="tvbo.ontology_term_node" node="member"/></li>
                             </ul>
                         </section>
-                        <p><a t-att-href="'/ontology/' + name">Back to the whole page</a></p>
                     </t>
                     <t t-else="">
-                        <p t-if="item and item.get('description') and not item.get('report_url')" class="lead" t-out="item['description']"/>
-                        <t t-elif="blocks and not item"><p t-foreach="blocks[0]['descriptions']" t-as="text" class="lead" t-out="text"/></t>
-                        <section t-if="item" id="kg-report" class="tvbo-card-report"/>
-                        <section t-if="item" id="kg-metadata"/>
-
-                        <section t-if="references" class="tvbo-card-references">
-                            <h2>Referenced by</h2>
-                            <t t-foreach="references" t-as="group">
-                                <h3><t t-out="group['heading']"/> (<t t-out="group['total']"/>)</h3>
-                                <ul class="tvbo-card-members">
-                                    <li t-foreach="group['members']" t-as="member"><t t-call="tvbo.ontology_term_node" node="member"/></li>
-                                    <li t-if="group['total'] &gt; len(group['members'])"><a t-att-href="group['full_list']">All <t t-out="group['total']"/></a></li>
+                        <section t-if="tabs" class="tvbo-card-tabs">
+                            <div t-if="len(tabs) &gt; 1" class="tvbo-tablist" role="tablist" aria-label="About this term">
+                                <button t-foreach="tabs" t-as="tab" type="button" role="tab" t-att-id="'tab-%s' % tab[0]" t-att-aria-controls="tab[0]" t-att-aria-selected="'true' if tab_first else 'false'" t-out="tab[1]"/>
+                            </div>
+                            <div t-if="'report' in tab_keys" id="report" role="tabpanel" aria-labelledby="tab-report"><section id="kg-report" class="tvbo-card-report"/></div>
+                            <div t-if="'ontology' in tab_keys" id="ontology" role="tabpanel" aria-labelledby="tab-ontology" class="tvbo-card-references">
+                                <h2 class="visually-hidden">In the ontology</h2>
+                                <t t-call="tvbo.ontology_term_groups" term_groups="sections[0][1]"/>
+                            </div>
+                            <div t-if="'relations' in tab_keys" id="relations" role="tabpanel" aria-labelledby="tab-relations" class="tvbo-card-references">
+                                <h2 class="visually-hidden">Referenced by</h2>
+                                <div t-if="item" id="kg-used-by"/>
+                                <t t-call="tvbo.ontology_term_groups" term_groups="sections[1][1]"/>
+                            </div>
+                            <div t-if="term and term['mappings']" id="vocabularies" role="tabpanel" aria-labelledby="tab-vocabularies" class="tvbo-card-mappings">
+                                <h2 class="visually-hidden">Other vocabularies</h2>
+                                <ul>
+                                    <li t-foreach="term['mappings']" t-as="mapping"><span class="tvbo-card-relation" t-out="mapping['relation']"/> <span class="tvbo-card-source" t-out="mapping['source']"/> <t t-call="tvbo.ontology_term_node" node="mapping"/></li>
                                 </ul>
-                            </t>
-                        </section>
-
-                        <section t-if="blocks" class="tvbo-card-rdf">
-                            <h2>Description</h2>
-                            <section t-foreach="blocks" t-as="block" t-att-id="block['anchor']">
-                                <t t-if="not block_first">
-                                    <h3 t-out="block['label']"/>
-                                    <p><code t-out="block['iri']"/></p>
-                                    <p t-foreach="block['descriptions']" t-as="text" t-out="text"/>
-                                </t>
-                                <t t-call="tvbo.ontology_term_rows" rows="block['rows']"/>
-                            </section>
+                            </div>
+                            <div t-if="'metadata' in tab_keys" id="metadata" role="tabpanel" aria-labelledby="tab-metadata"><div id="kg-metadata"/></div>
+                            <div t-if="blocks" id="statements" role="tabpanel" aria-labelledby="tab-statements" class="tvbo-card-rdf">
+                                <h2 class="visually-hidden">All statements</h2>
+                                <div t-if="graphs" class="tvbo-view-switch" role="group" aria-label="Show the statements as">
+                                    <button type="button" aria-pressed="true" data-view="list">List</button>
+                                    <button type="button" aria-pressed="false" data-view="graph">Graph</button>
+                                </div>
+                                <div data-view-panel="list">
+                                    <p class="tvbo-card-count"><t t-out="sum(len(block['rows']) for block in blocks)"/> statements</p>
+                                    <section t-foreach="blocks" t-as="block" t-att-id="block['anchor']">
+                                        <t t-if="not block_first">
+                                            <h3 t-out="block['label']"/>
+                                            <p><code t-out="block['iri']"/></p>
+                                            <p t-foreach="block['descriptions']" t-as="text" t-out="text"/>
+                                        </t>
+                                        <t t-call="tvbo.ontology_term_rows" rows="block['rows']"/>
+                                    </section>
+                                </div>
+                                <div t-if="graphs" data-view-panel="graph" hidden="hidden">
+                                    <div class="tvbo-graph-frame" t-att-data-graph="graphs_json['statements']"><t t-call="tvbo.ontology_term_graph" drawing="graphs['statements']" label="'The statements about %s' % title"/></div>
+                                    <p class="tvbo-graph-selection" aria-live="polite">Open a box, or expand it with ⊕.</p>
+                                </div>
+                            </div>
                         </section>
                     </t>
                 </div>
+                <script t-if="graphs" src="/tvbo/z/src/js/term_graph.js?v=6"/>
+                <script src="/tvbo/z/src/js/card_page.js?v=7"/>
 
                 <t t-if="item">
                     <div id="kg-item" t-att-data-item="item_json"/>
-                    <script>window.MathJax = { tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, processEnvironments: true }, svg: { fontCache: 'global', scale: 1 } };</script>
+                    <script>window.MathJax = { tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, processEnvironments: true }, svg: { fontCache: 'global', scale: 1, displayAlign: 'left' } };</script>
                     <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"/>
                     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"/>
-                    <script src="/tvbo/z/src/js/kg_types.js?v=1"/>
-                    <script src="/tvbo/z/src/js/kg_components.js?v=6"/>
-                    <script src="/tvbo/z/src/js/kg_page.js?v=1"/>
+                    <script src="/tvbo/z/src/js/kg_types.js?v=2"/>
+                    <script src="/tvbo/z/src/js/kg_components.js?v=7"/>
+                    <script src="/tvbo/z/src/js/kg_page.js?v=3"/>
                 </t>
             </div>
+        </t>
+    </template>
+
+    <!-- The neighbourhood graph term_resolver.neighbourhood lays out: one link per node, each naming its relation, arrows by the direction of each statement, mappings dashed. -->
+    <template id="ontology_term_graph" name="TVB-O term: neighbourhood graph">
+        <svg class="tvbo-graph" t-att-viewBox="'0 0 %s %s' % (drawing['width'], drawing['height'])" role="group" t-att-aria-label="label">
+            <defs><marker id="tvbo-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker></defs>
+            <line t-foreach="drawing['edges']" t-as="edge" class="tvbo-graph-edge" t-att-x1="edge['x1']" t-att-y1="edge['y1']" t-att-x2="edge['x2']" t-att-y2="edge['y2']" t-att-stroke-dasharray="'5 4' if edge['dashed'] else None" marker-end="url(#tvbo-arrow)"/>
+            <t t-foreach="drawing['nodes']" t-as="node">
+                <a t-if="node['href']" t-att-href="node['href']" t-attf-class="tvbo-graph-node tvbo-graph-node--#{node['kind']}"><t t-call="tvbo.ontology_term_graph_node"/></a>
+                <g t-else="" t-attf-class="tvbo-graph-node tvbo-graph-node--#{node['kind']}"><t t-call="tvbo.ontology_term_graph_node"/></g>
+            </t>
+        </svg>
+    </template>
+
+    <template id="ontology_term_graph_node" name="TVB-O term: one node of the neighbourhood graph">
+        <title t-out="node['title']"/>
+        <rect t-att-x="node['x'] - node['w'] / 2" t-att-y="node['y'] - node['h'] / 2" t-att-width="node['w']" t-att-height="node['h']" rx="6"/>
+        <t t-if="node['relation'] and node.get('inward')">
+            <text t-att-x="node['x']" t-att-y="node['y'] - 2" text-anchor="middle" t-out="node['text']"/>
+            <text class="tvbo-graph-relation" t-att-x="node['x']" t-att-y="node['y'] + 13" text-anchor="middle" t-out="node['relation']"/>
+        </t>
+        <t t-elif="node['relation']">
+            <text class="tvbo-graph-relation" t-att-x="node['x']" t-att-y="node['y'] - 4" text-anchor="middle" t-out="node['relation']"/>
+            <text t-att-x="node['x']" t-att-y="node['y'] + 12" text-anchor="middle" t-out="node['text']"/>
+        </t>
+        <text t-else="" t-att-x="node['x']" t-att-y="node['y'] + 4" text-anchor="middle" t-out="node['text']"/>
+    </template>
+
+    <template id="ontology_term_groups" name="TVB-O term: groups of related terms">
+        <t t-foreach="term_groups" t-as="group">
+            <h3 t-att-title="group['property']"><t t-out="group['heading']"/> (<t t-out="'{:,}'.format(group['total'])"/>)</h3>
+            <p t-if="group['total'] &gt; len(group['members'])" class="tvbo-card-all"><a t-att-href="group['full_list']">Show all <t t-out="'{:,}'.format(group['total'])"/></a></p>
+            <ul class="tvbo-card-members">
+                <li t-foreach="group['members']" t-as="member"><t t-call="tvbo.ontology_term_node" node="member"/></li>
+            </ul>
         </t>
     </template>
 

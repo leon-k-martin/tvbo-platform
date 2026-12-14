@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from rdflib import RDF, Graph, Literal, URIRef
 from rdflib.compare import isomorphic
-from rdflib.namespace import OWL, RDFS, XSD
+from rdflib.namespace import OWL, RDFS, SKOS, XSD
 from werkzeug.datastructures import MIMEAccept
 from werkzeug.http import parse_accept_header
 
@@ -132,7 +132,7 @@ def test_html_view_lists_label_types_definition_rows_and_serialisations(graph):
     objects = {row["predicate"]["text"]: row["object"] for row in block["rows"]}
     restriction = {row["predicate"]["text"]: row["object"] for row in objects["rdfs:subClassOf"]["rows"]}
     assert (block["label"], block["iri"], block["anchor"]) == ("Dynamics", str(iri), None)
-    assert block["types"] == [{"text": "owl:Class", "href": str(OWL.Class), "rows": None, "items": None}]
+    assert block["types"] == [{"text": "Class", "href": str(OWL.Class), "rows": None, "items": None}]
     assert block["descriptions"] == ["A system of <equations> & parameters."]
     assert objects["rdfs:seeAlso"] == {"text": "https://example.org/dynamics", "href": "https://example.org/dynamics", "rows": None, "items": None}
     assert restriction["owl:onProperty"] == {"text": "tvbo:parameters", "href": "https://w3id.org/tvbo/parameters", "rows": None, "items": None}
@@ -218,9 +218,10 @@ def referenced():
 def test_references_group_subclasses_instances_and_owners_of_blank_nodes(referenced):
     groups = {group["heading"]: group for group in term_resolver.references(referenced, term_resolver.term_iri("Model"))}
     assert [member["text"] for member in groups["Subclasses"]["members"]] == ["Neural mass"]
-    assert [member["text"] for member in groups["owl:allValuesFrom"]["members"]] == ["Network"]
-    assert [member["href"] for member in groups["owl:unionOf"]["members"]] == ["https://w3id.org/tvbo/Either"]
-    assert set(groups) == {"Subclasses", "Instances", "owl:allValuesFrom", "owl:unionOf"}
+    assert [member["text"] for member in groups["Value type in"]["members"]] == ["Network"]
+    assert [member["href"] for member in groups["Part of the union"]["members"]] == ["https://w3id.org/tvbo/Either"]
+    assert set(groups) == {"Subclasses", "Instances", "Value type in", "Part of the union"}
+    assert groups["Part of the union"]["property"] == "owl:unionOf"
 
 
 def test_instances_are_capped_in_label_order_and_counted_in_full(referenced):
@@ -236,9 +237,107 @@ def test_instances_are_capped_in_label_order_and_counted_in_full(referenced):
 def test_a_term_lists_its_named_parents_without_owl_thing(referenced):
     iri = term_resolver.term_iri("NeuralMass")
     (block,) = term_resolver.html_view(term_resolver.describe(referenced, iri), iri, "NeuralMass")["blocks"]
-    assert [parent["text"] for parent in block["parents"]] == ["tvbo:Model"]
+    assert [parent["text"] for parent in block["parents"]] == ["Model"]
 
 
 @pytest.mark.parametrize("path", ["ModelType#neural_mass", "models/JansenRit/parameters/A"])
 def test_a_tvbo_iri_without_a_curie_reads_as_its_path(graph, path):
     assert term_resolver._node(graph, term_resolver.term_iri(path))["text"] == f"tvbo:{path}"
+
+
+NAMED = """
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix tvbo: <https://w3id.org/tvbo/> .
+
+tvbo:Dynamics a owl:Class ; rdfs:label "Dynamics" .
+<https://w3id.org/tvbo/models/JansenRit> a owl:NamedIndividual, tvbo:Dynamics ;
+    rdfs:label "JansenRit" ; skos:prefLabel "Jansen-Rit" ; skos:altLabel "JR", "Jansen and Rit" ;
+    skos:definition "A neural mass model." ; rdfs:comment "A neural mass model." ;
+    skos:exactMatch <http://purl.obolibrary.org/obo/UBERON_0000955>, <https://www.neuroml.org/x/JansenRit> ;
+    skos:closeMatch tvbo:Dynamics .
+"""
+
+
+def test_html_view_names_a_term_for_a_reader():
+    graph = Graph().parse(data=NAMED, format="turtle")
+    iri = term_resolver.term_iri("models/JansenRit")
+    (block,) = term_resolver.html_view(term_resolver.describe(graph, iri), iri, "models/JansenRit", graph)["blocks"]
+    assert (block["label"], block["alt_labels"], block["curie"]) == ("Jansen-Rit", ["JR", "Jansen and Rit"], "tvbo:models/JansenRit")
+    assert [rdf_type["text"] for rdf_type in block["types"]] == ["Dynamics"]
+    assert block["descriptions"] == ["A neural mass model."]
+    assert [(m["relation"], m["source"], m["text"]) for m in block["mappings"]] == [("Same as", "UBERON", "UBERON:0000955"), ("Same as", "www.neuroml.org", "JansenRit"), ("Close to", "tvbo", "Dynamics")]
+
+
+@pytest.mark.parametrize(("prop", "words"), [("https://w3id.org/tvbo/clinical/usesNodeDynamics", "Uses node dynamics"), (str(SKOS.exactMatch), "Exact match"), ("https://w3id.org/tvbo/has_parameter", "Has parameter"), ("https://w3id.org/tvbo/ICD11Code", "ICD11 code")])
+def test_a_property_without_a_label_is_named_by_its_local_name_in_words(prop, words):
+    assert term_resolver._words(Graph(), URIRef(prop)) == words
+
+
+def test_a_term_mapped_to_itself_lists_no_mapping_and_draws_no_second_box():
+    graph = Graph().parse(data=NAMED + "\ntvbo:Dynamics skos:exactMatch tvbo:Dynamics .", format="turtle")
+    iri = term_resolver.term_iri("Dynamics")
+    (block,) = term_resolver.html_view(term_resolver.describe(graph, iri), iri, "Dynamics", graph)["blocks"]
+    assert str(iri) not in [mapping["href"] for mapping in block["mappings"]]
+    assert [node["id"] for node in term_resolver.neighbourhood(graph, iri, [])["nodes"]].count(str(iri)) == 1
+
+
+@pytest.mark.parametrize(("noun", "plural"), [("study", "studies"), ("match", "matches"), ("parameter", "parameters"), ("software interface (sw)", "software interfaces (sw)")])
+def test_a_count_names_its_terms_in_the_plural(noun, plural):
+    assert term_resolver._plural(noun) == plural
+
+
+def test_a_term_reached_by_two_relations_is_one_box_naming_both():
+    graph = Graph().parse(data=NAMED + "\ntvbo:Dynamics rdfs:seeAlso tvbo:A ; skos:related tvbo:A .", format="turtle")
+    (box,) = [node for node in term_resolver.neighbourhood(graph, term_resolver.term_iri("Dynamics"), [])["nodes"] if node["id"] == "https://w3id.org/tvbo/A"]
+    assert box["relation"] == "see also, related"
+
+
+def test_a_relation_named_in_several_words_counts_terms_under_its_name():
+    graph = Graph().parse(data=NAMED + "\ntvbo:Dynamics rdfs:seeAlso tvbo:A, tvbo:B .", format="turtle")
+    (count,) = [node for node in term_resolver.neighbourhood(graph, term_resolver.term_iri("Dynamics"), [])["nodes"] if node["kind"] == "count"]
+    assert (count["text"], count["relation"]) == ("2 terms", "see also")
+
+
+def test_a_term_lists_what_names_it_as_broader_under_narrower_terms():
+    graph = Graph().parse(data=NAMED + "\ntvbo:A skos:broader tvbo:Dynamics .", format="turtle")
+    assert "Narrower terms" in [group["heading"] for group in term_resolver.references(graph, term_resolver.term_iri("Dynamics"))]
+
+
+def test_the_neighbourhood_shows_what_a_term_is_above_it_and_its_mappings_dashed_beside_it():
+    graph = Graph().parse(data=NAMED, format="turtle")
+    iri = term_resolver.term_iri("models/JansenRit")
+    drawing = term_resolver.neighbourhood(graph, iri, term_resolver.references(graph, iri))
+    centre, *nodes = drawing["nodes"]
+    by_relation = {(node["relation"], node["text"]): (node, edge) for node, edge in zip(nodes, drawing["edges"])}
+    assert (centre["text"], centre["kind"]) == ("Jansen-Rit", "centre")
+    assert by_relation["is a, close to · tvbo", "Dynamics"][0]["y"] < centre["y"], "Dynamics is the term's type and close to it: one box above it, naming both"
+    same_as, edge = by_relation["same as · UBERON", "UBERON:0000955"]
+    assert edge["dashed"] and same_as["x"] > centre["x"] and same_as["href"] == "http://purl.obolibrary.org/obo/UBERON_0000955"
+
+
+def test_the_neighbourhood_folds_a_large_group_into_a_count_that_links_to_its_list(referenced):
+    iri = term_resolver.term_iri("Model")
+    drawing = term_resolver.neighbourhood(referenced, iri, term_resolver.references(referenced, iri))
+    centre, *nodes = drawing["nodes"]
+    (instances,) = [node for node in nodes if node["text"] == "32 instances"]
+    assert instances["kind"] == "count" and instances["href"] == "/ontology/Model?referenced-by=rdf%3Atype" and instances["y"] > centre["y"]
+    (edge,) = [edge for node, edge in zip(nodes, drawing["edges"]) if node is instances]
+    assert edge["y1"] > edge["y2"], "an instance points at its class, so the edge runs from the count up to the term"
+
+
+def test_a_count_node_carries_its_first_members_for_the_page_to_expand(referenced):
+    iri = term_resolver.term_iri("Model")
+    drawing = term_resolver.neighbourhood(referenced, iri, term_resolver.references(referenced, iri))
+    (instances,) = [node for node in drawing["nodes"] if node["text"] == "32 instances"]
+    *members, rest = instances["members"]
+    assert len(members) == term_resolver.MEMBERS_SHOWN and all(member["inward"] for member in members)
+    assert (rest["text"], rest["href"]) == ("16 more", "/ontology/Model?referenced-by=rdf%3Atype"), "the list's link holds on any page the node is drawn on"
+    assert members[0]["expand"] == members[0]["href"] + "?graph=json"
+
+
+def test_the_neighbours_of_a_term_are_what_expanding_it_adds(referenced):
+    iri = term_resolver.term_iri("Model")
+    texts = {item["text"] for item in term_resolver.neighbours(referenced, iri, term_resolver.references(referenced, iri))}
+    assert "32 instances" in texts

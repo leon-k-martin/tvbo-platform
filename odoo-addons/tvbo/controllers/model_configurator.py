@@ -9,18 +9,24 @@ from .building_blocks_api import SCHEMA_MODELS, readable_record
 _logger = logging.getLogger(__name__)
 
 
-def yaml_attachment(obj, name):
-    """*obj*, a validated tvbo object, written with tvbo's ``to_yaml`` as a file download named after *name*, reduced to ASCII because HTTP headers are Latin-1 and labels can hold em-dashes or Greek letters."""
+def file_download(text, name, suffix, content_type):
+    """*text* as a file download named after *name* with *suffix*, the name reduced to ASCII because HTTP headers are Latin-1 and labels can hold em-dashes or Greek letters."""
     import re
     import unicodedata
-    from tvbo.utils import to_yaml
 
     ascii_name = unicodedata.normalize('NFKD', name).encode('ascii', 'ignore').decode('ascii')
     filename = re.sub(r'[^\w.-]+', '_', ascii_name).strip('_') or 'record'
-    return request.make_response(to_yaml(obj), headers=[
-        ('Content-Type', 'application/x-yaml; charset=utf-8'),
-        ('Content-Disposition', f'attachment; filename="{filename}.yaml"'),
+    return request.make_response(text, headers=[
+        ('Content-Type', f'{content_type}; charset=utf-8'),
+        ('Content-Disposition', f'attachment; filename="{filename}{suffix}"'),
     ])
+
+
+def yaml_attachment(obj, name):
+    """*obj*, a validated tvbo object, written with tvbo's ``to_yaml`` as a YAML download named after *name*."""
+    from tvbo.utils import to_yaml
+
+    return file_download(to_yaml(obj), name, '.yaml', 'application/x-yaml')
 
 
 class ModelConfiguratorController(http.Controller):

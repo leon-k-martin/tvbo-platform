@@ -13,7 +13,12 @@ from ..models import ingest
 from .assets import json_payload
 from .building_blocks_api import readable_record, validate_experiment, validate_instance
 from .kg_api import _KG_ENTITY_CONFIG, _KG_TYPE_BY_MODEL, KnowledgeGraphAPI
-from .model_configurator import yaml_attachment
+from .model_configurator import file_download, yaml_attachment
+
+CODE_FORMATS = {"numpy": ("NumPy", ".py"), "jax": ("JAX", ".py"), "tvb": ("TVB", ".py"), "julia": ("Julia", ".jl"), "neuroml": ("NeuroML", ".xml")}
+"""The code tvbo writes for a model, by its format name: the label the Download menu shows and the file's suffix."""
+CODE_TYPES = ("dynamics",)
+"""The knowledge-graph types whose records tvbo can write as code."""
 
 
 def record_item(entity_type, record_id):
@@ -21,9 +26,30 @@ def record_item(entity_type, record_id):
     return next(iter(KnowledgeGraphAPI()._get_entity_items(entity_type, only=record_id)), None)
 
 
-def values(title, iri, view=None, references=(), item=None, referenced_by=None, name=None):
-    """The ``tvbo.ontology_term`` values of a page about *title*, whose identifier is *iri*: the RDF *view* and *references* of a TVB-O term (see ``term_resolver``), the knowledge-graph *item* of the record it is, or both. With *referenced_by*, a property's CURIE, the page is the full list of the terms that point at *iri* through it; *name* is the term's path under ``/ontology/``."""
+def schema_class(model_name):
+    """The tvbo schema class an Odoo model *model_name* holds records of: ``tvbo.coupling_function`` holds ``CouplingFunction``."""
+    return "".join(part.title() for part in model_name.removeprefix("tvbo.").split("_"))
+
+
+def _total(groups):
+    """How many terms the "Referenced by" *groups* hold together."""
+    return sum(group["total"] for group in groups)
+
+
+def values(title, iri, view=None, references=(), item=None, referenced_by=None, name=None, graphs=None):
+    """The ``tvbo.ontology_term`` values of a page about *title*, whose identifier is *iri*: the RDF *view*, *references* and *graphs* (its ``neighbourhood`` and its ``statements`` drawn as ``term_resolver.neighbourhood`` lays them out) of a TVB-O term, the knowledge-graph *item* of the record it is, or both. ``sections`` splits the references into the term's place in the ontology and what refers to it, ``tabs`` names the tabs the page has, and ``code_formats`` lists the code tvbo can write for the record. With *referenced_by*, a property's CURIE, the page is the full list of the terms that point at *iri* through it; *name* is the term's path under ``/ontology/``."""
     view = view or {"blocks": [], "serialisations": []}
+    sections = [(heading, [group for group in references if group["hierarchy"] == hierarchy]) for heading, hierarchy in (("In the ontology", True), ("Referenced by", False))]
+    term = view["blocks"][0] if view["blocks"] else None
+    used_by = sum(summary["count"] for summary in (item or {}).get("used_by", {}).values())
+    tabs = [(key, label) for key, label, shown in (
+        ("report", "Report", item and item.get("report_url")),
+        ("ontology", f"In the ontology ({_total(sections[0][1]):,})", sections[0][1]),
+        ("relations", f"Referenced by ({_total(sections[1][1]) + used_by:,})", sections[1][1] or used_by),
+        ("vocabularies", f"Other vocabularies ({len(term['mappings']) if term else 0})", term and term["mappings"]),
+        ("metadata", "Metadata", item),
+        ("statements", f"All statements ({sum(len(block['rows']) for block in view['blocks'])})", term),
+    ) if shown]
     if item:
         browse = f"/tvbo/kg?open={item['type']}:{item['id']}"
     else:
@@ -34,11 +60,17 @@ def values(title, iri, view=None, references=(), item=None, referenced_by=None, 
         "title": title,
         "iri": iri,
         "references": references,
+        "sections": sections,
+        "tabs": tabs,
+        "tab_keys": [key for key, _ in tabs],
         "referenced_by": referenced_by,
         "name": name,
         "item": item,
         "item_json": json.dumps(item, default=str) if item else None,
         "browse": browse,
+        "graphs": graphs,
+        "graphs_json": {key: json.dumps(drawing) for key, drawing in (graphs or {}).items()},
+        "code_formats": [(code_format, label, suffix) for code_format, (label, suffix) in CODE_FORMATS.items()] if item and item["type"] in CODE_TYPES else [],
     }
 
 
@@ -66,10 +98,28 @@ class CardPages(http.Controller):
         if model_name == "tvbo.simulation_experiment":
             obj, errors = validate_experiment(record_id)
         else:
-            obj, errors = validate_instance("".join(part.title() for part in model_name.removeprefix("tvbo.").split("_")), record_id)
+            obj, errors = validate_instance(schema_class(model_name), record_id)
         if errors:
             return json_payload({"error": "validation_error", "errors": errors}, status=422)
         return yaml_attachment(obj, record.display_name or f"{entity_type}_{record_id}")
+
+    @http.route("/tvbo/kg/<string:entity_type>/<int:record_id>/code/<string:code_format>", type="http", auth="public", methods=["GET"])
+    def card_code(self, entity_type, record_id, code_format, **kw):
+        """One model as the code tvbo writes for it in *code_format* (:data:`CODE_FORMATS`); 404 for another type or format or a record the user may not see, 422 for a model the schema or the format refuses."""
+        if entity_type not in CODE_TYPES or code_format not in CODE_FORMATS:
+            return request.not_found()
+        model_name = _KG_ENTITY_CONFIG[entity_type]["model"]
+        record = readable_record(model_name, record_id)
+        if not record:
+            return request.not_found()
+        obj, errors = validate_instance(schema_class(model_name), record_id)
+        try:
+            code = None if errors else obj.render_code(code_format)
+        except ValueError as exc:
+            errors = str(exc)
+        if errors:
+            return json_payload({"error": "cannot_render", "errors": errors}, status=422)
+        return file_download(code, record.display_name or f"{entity_type}_{record_id}", CODE_FORMATS[code_format][1], "text/plain")
 
 
 def item_at(path):

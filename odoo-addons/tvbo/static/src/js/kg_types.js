@@ -178,12 +178,13 @@
     const fallback = kgType('Item', 'fa-solid fa-tag', ['#a0aec0', '#718096']);
 
     /** Field labels the detail view writes differently from the field's name. */
-    const fieldLabels = { kind: 'Type', doi: 'DOI', pmid: 'PMID', url: 'URL', issn: 'ISSN', isbn: 'ISBN', iri: 'IRI', number: 'Issue', venue: 'Published in', voi: 'Variables of interest' };
+    const fieldLabels = { citations: 'References', kind: 'Type', doi: 'DOI', pmid: 'PMID', url: 'URL', issn: 'ISSN', isbn: 'ISBN', iri: 'IRI', number: 'Issue', venue: 'Published in', voi: 'Variables of interest' };
     /** How the detail view writes a field that needs more than its value: the text, `{ href, text }` for a link, or nothing to leave it out. */
     const fieldFormats = {
         year: v => (v > 0 ? String(v) : null),
         doi: v => ({ href: doiUrl(v), text: v }),
         pmid: v => ({ href: pubmedUrl(v), text: v }),
+        citations: v => v,
     };
     const plain = v => {
         if (typeof v === 'boolean') return v ? 'Yes' : 'No';

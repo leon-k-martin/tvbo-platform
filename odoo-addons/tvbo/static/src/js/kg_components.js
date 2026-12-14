@@ -148,11 +148,12 @@ function renderMarkdownWithMath(md) {
  */
 KGComponents.Metadata = {
     /** Fields the detail view shows elsewhere, or that only the page itself uses. */
-    hidden: new Set(['id', 'record_id', 'type', 'name', 'title', 'label', 'description', 'definition', 'thumbnail', 'report_url', 'equation_latex', 'related', 'used_by', 'copies', 'storid', 'tags', 'symbol', 'iri', 'is_a', 'requires', 'ontology_type', 'page']),
+    hidden: new Set(['id', 'record_id', 'type', 'name', 'title', 'label', 'description', 'definition', 'thumbnail', 'report_url', 'equation_latex', 'related', 'used_by', 'copies', 'storid', 'tags', 'symbol', 'iri', 'is_a', 'requires', 'ontology_type', 'page', 'references']),
 
     render(item, link = KGComponents.inPlace) {
         const esc = KGComponents.escapeHtml;
         const show = shown => {
+            if (Array.isArray(shown)) return shown.map(show).join(', ');
             if (typeof shown !== 'object') return esc(shown);
             const href = KGComponents.safeHref(shown.href);
             return href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(shown.text)}</a>` : esc(shown.text);

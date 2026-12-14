@@ -24,4 +24,7 @@
 
     <!-- Free sign-up on the website, set again on every update, so "Create an account" and /web/signup work. -->
     <function model="website" name="write" eval="[[ref('website.default_website')], {'auth_signup_uninvited': 'b2c'}]"/>
+
+    <!-- The TVB-O icon as the website's own favicon, set again on every update, so /favicon.ico and the touch icon show it as the pages do. -->
+    <function model="website" name="_set_tvbo_favicon" eval="[[ref('website.default_website')]]"/>
 </odoo>

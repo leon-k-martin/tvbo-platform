@@ -12,11 +12,40 @@
         builder.href = `/tvbo/configurator?${entry.builder}=${encodeURIComponent(item.id)}`;
         builder.hidden = false;
     }
+    /** The report's bold labels ("**State Equations**") as headings in sentence case, without its own title and description, which the page shows above it; its references as a reference list; each table cell labelled with its column, so a narrow screen can stack a row. */
+    const asSections = container => {
+        const sentenceCase = text => text.replace(/(?!^)\b([A-Z])([a-z]+)\b/g, (word, first, rest) => first.toLowerCase() + rest);
+        for (const label of [...container.querySelectorAll(':scope > p')].filter(p => p.childNodes.length === 1 && p.firstElementChild?.tagName === 'STRONG')) {
+            const heading = document.createElement('h2');
+            heading.textContent = sentenceCase(label.textContent.trim());
+            label.replaceWith(heading);
+        }
+        const first = container.firstElementChild;
+        if (first?.tagName === 'H2' && [item.name, item.title].includes(first.textContent.trim())) {
+            while (first.nextElementSibling && first.nextElementSibling.tagName === 'P') first.nextElementSibling.remove();
+            first.remove();
+        }
+        const references = [...container.querySelectorAll(':scope > h2')].find(heading => heading.textContent === 'References');
+        if (references?.nextElementSibling?.tagName === 'UL') references.nextElementSibling.classList.add('tvbo-references');
+        for (const table of container.querySelectorAll('table')) {
+            const columns = [...table.querySelectorAll('thead th')].map(th => th.textContent.trim());
+            for (const row of table.querySelectorAll('tbody tr')) [...row.cells].forEach((cell, i) => { cell.dataset.label = columns[i] || ''; });
+        }
+    };
     const toPage = (type, id) => (type === 'ontology' ? KGComponents.inPlace(type, id) : `/tvbo/kg/${type}/${id}`);
+
+    const usedBy = document.getElementById('kg-used-by');
+    if (usedBy) {
+        usedBy.innerHTML = Object.entries(item.used_by || {}).filter(([, summary]) => summary.names.length).map(([type, summary]) => {
+            const more = summary.count > summary.names.length ? `<li>and ${summary.count - summary.names.length} more</li>` : '';
+            const names = summary.names.map((name, i) => `<li><a href="${KGComponents.escapeHtml(toPage(summary.type, summary.ids[i]))}">${KGComponents.escapeHtml(name)}</a></li>`).join('');
+            return `<h3>Used in ${KGComponents.escapeHtml(KGTypes.get(type).label.toLowerCase())} (${summary.count})</h3><ul class="tvbo-card-members">${names}${more}</ul>`;
+        }).join('');
+    }
 
     const metadata = document.getElementById('kg-metadata');
     if (!metadata) return;  // the full "Referenced by" list of a record shows no record section
-    metadata.innerHTML = KGComponents.Metadata.render(item, toPage);
+    metadata.innerHTML = KGComponents.Metadata.render({ ...item, used_by: usedBy ? {} : item.used_by }, toPage);
     KGComponents.DetailPanel.typeset(metadata);
 
     const report = document.getElementById('kg-report');
@@ -26,6 +55,7 @@
         .then(md => {
             if (!md) return;
             report.innerHTML = `<div class="model-report">${renderMarkdownWithMath(md)}</div>`;
+            asSections(report.firstElementChild);
             KGComponents.DetailPanel.typeset(report);
         })
         .catch(() => {});

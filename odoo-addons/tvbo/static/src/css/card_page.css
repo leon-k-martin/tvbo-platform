@@ -1,17 +1,148 @@
-/* The page of one TVB-O term or knowledge-graph record (views/ontology_templates.xml). */
-.tvbo-card-page .tvbo-card-trail { font-size: 0.875rem; color: #5b6370; margin-bottom: 0.5rem; }
-.tvbo-card-page .tvbo-card-head { display: flex; gap: 1.5rem; align-items: flex-start; flex-wrap: wrap; margin-bottom: 1.5rem; }
-.tvbo-card-page .tvbo-card-head > div { flex: 1 1 20rem; min-width: 0; }
-.tvbo-card-page .tvbo-card-thumb { width: 12rem; max-width: 100%; height: auto; border-radius: 0.5rem; border: 1px solid #e2e6ea; background: #fff; }
-.tvbo-card-page .tvbo-card-iri code { overflow-wrap: anywhere; color: #2c3e50; }
-.tvbo-card-page .tvbo-card-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
-.tvbo-card-page .tvbo-card-report, .tvbo-card-page #kg-metadata, .tvbo-card-page .tvbo-card-references, .tvbo-card-page .tvbo-card-rdf { margin-top: 2rem; }
-.tvbo-card-page .tvbo-card-members { columns: 18rem; padding-left: 1.25rem; }
-.tvbo-card-page .tvbo-card-members li { break-inside: avoid; overflow-wrap: anywhere; }
-.tvbo-card-page table td { overflow-wrap: break-word; vertical-align: top; }
-.tvbo-card-page table td:first-child { white-space: nowrap; width: 1%; }
-.tvbo-card-page .tvbo-card-references h3 { font-size: 1.15rem; margin-top: 1.25rem; }
-.tvbo-card-page .tvbo-card-references h2, .tvbo-card-page .tvbo-card-rdf > h2 { font-size: 1.6rem; }
+/* The page of one TVB-O term or knowledge-graph record (views/ontology_templates.xml); colours and sizes follow tvbo-ui/DESIGN.md. */
+.tvbo-card-page {
+    --card-ink: #1c1f24;
+    --card-ink-2: #5b6370;
+    --card-accent-strong: #1a6aa6;
+    --card-accent-soft: #e8f3fb;
+    --card-line: #dfe2e7;
+    --card-control: #8a93a0;
+    --card-surface: #f6f7f9;
+    --card-measure: 70ch;
+    color: var(--card-ink);
+}
+.tvbo-card-page a:not(.btn):not(.dropdown-item) { color: var(--card-accent-strong); }
+.tvbo-card-page code { color: inherit; }
+
+.tvbo-card-page h1 { font-size: 2.5rem; font-weight: 600; line-height: 1.1; margin: 0; text-wrap: balance; }
+.tvbo-card-page h1.tvbo-card-title--long { font-size: 1.75rem; line-height: 1.2; }
+.tvbo-card-page h2, .tvbo-card-page .kg-metadata h4 { font-size: 1.5rem; font-weight: 600; margin: 2.5rem 0 0.75rem; }
+.tvbo-card-page h3 { font-size: 1.125rem; font-weight: 600; margin: 1.5rem 0 0.5rem; }
+.tvbo-card-page .lead, .tvbo-card-page .model-report p, .tvbo-card-page .model-report li { max-width: var(--card-measure); }
+.tvbo-card-page .lead { font-size: 1.125rem; font-weight: 400; color: var(--card-ink); margin: 1.25rem 0 0; }
+
+/* Header: title, facts, description and actions beside the neighbourhood graph. */
+.tvbo-card-page .tvbo-card-trail { font-size: 0.875rem; color: var(--card-ink-2); margin-bottom: 1rem; }
+.tvbo-card-page .tvbo-card-hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem; align-items: stretch; margin-bottom: 2rem; }
+@media (min-width: 1200px) {
+    .tvbo-card-page .tvbo-card-hero--graph { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
+}
+.tvbo-card-page .tvbo-card-titlebar { display: flex; gap: 1.25rem; align-items: center; margin-bottom: 1rem; }
+.tvbo-card-page .tvbo-card-thumb { width: 7.5rem; height: auto; flex: none; border-radius: 0.5rem; border: 1px solid var(--card-line); background: #fff; }
+.tvbo-card-page .tvbo-card-also { color: var(--card-ink-2); margin: 0.375rem 0 0; }
+.tvbo-card-page .tvbo-card-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.25rem 1rem; margin: 0; }
+.tvbo-card-page .tvbo-card-facts dt { color: var(--card-ink-2); font-weight: 400; }
+.tvbo-card-page .tvbo-card-facts dd { margin: 0; }
+.tvbo-card-page .tvbo-card-iri code { overflow-wrap: anywhere; }
+.tvbo-card-page .tvbo-copy { display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; margin-left: 0.25rem; padding: 0; border: 0; border-radius: 0.375rem; background: none; color: var(--card-ink-2); vertical-align: middle; }
+.tvbo-card-page .tvbo-copy:hover { background: var(--card-surface); color: var(--card-ink); }
+.tvbo-card-page .tvbo-copy:focus-visible { outline: 2px solid var(--card-accent-strong); outline-offset: 1px; }
+.tvbo-card-page .tvbo-icon { grid-area: 1 / 1; width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.tvbo-card-page .tvbo-icon-done, .tvbo-card-page .tvbo-copy.is-done .tvbo-icon-copy { visibility: hidden; }
+.tvbo-card-page .tvbo-copy.is-done .tvbo-icon-done { visibility: visible; color: #1e8449; }
+.tvbo-card-page .tvbo-card-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.tvbo-card-page .btn { min-height: 2.25rem; }
+.tvbo-card-page .btn-primary { background: var(--card-accent-strong); background-image: none; border-color: var(--card-accent-strong); color: #fff; }
+.tvbo-card-page .btn-primary:hover, .tvbo-card-page .btn-primary:focus-visible { background: #155585; border-color: #155585; color: #fff; }
+.tvbo-card-page .btn-outline-secondary { background: #fff; border-color: var(--card-control); color: var(--card-ink); }
+.tvbo-card-page .btn-outline-secondary:hover, .tvbo-card-page .btn-outline-secondary:focus-visible, .tvbo-card-page .btn-outline-secondary.show { background: var(--card-surface); border-color: var(--card-ink-2); color: var(--card-ink); }
+.tvbo-card-page .dropdown-header { color: var(--card-ink-2); font-size: 0.8125rem; padding-top: 0.5rem; }
+
+/* The neighbourhood graph: the term filled, other terms outlined, counts and literals quieter, mappings dashed; its panel is as tall as the text beside it, within bounds, and a graph that grows scrolls inside it. */
+.tvbo-card-page .tvbo-card-graph { display: flex; flex-direction: column; min-height: 24rem; max-height: 40rem; margin: 0; border: 1px solid var(--card-line); border-radius: 0.75rem; background: var(--card-surface); padding: 0.75rem; }
+.tvbo-card-page .tvbo-card-graph .tvbo-graph-frame { flex: 1 1 auto; contain: size; overflow: auto; }
+.tvbo-card-page .tvbo-card-graph figcaption { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-top: 0.5rem; color: var(--card-ink-2); font-size: 0.875rem; }
+.tvbo-card-page .tvbo-card-graph figcaption .tvbo-graph-selection { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tvbo-card-page .tvbo-card-graph figcaption .btn { flex: none; }
+/* A box that scrolls sideways shows a shadow at each edge it can still scroll towards. */
+.tvbo-card-page .tvbo-graph-frame, .tvbo-card-page .model-report mjx-container[display="true"] { overflow-x: auto; background: linear-gradient(to right, var(--card-surface) 30%, transparent) left / 2.5rem 100% no-repeat local, linear-gradient(to left, var(--card-surface) 30%, transparent) right / 2.5rem 100% no-repeat local, radial-gradient(farthest-side at 0 50%, rgb(0 0 0 / 0.18), transparent) left / 0.75rem 100% no-repeat scroll, radial-gradient(farthest-side at 100% 50%, rgb(0 0 0 / 0.18), transparent) right / 0.75rem 100% no-repeat scroll, var(--card-surface); }
+.tvbo-card-page .tvbo-graph-frame { display: flex; }
+.tvbo-card-page .tvbo-card-rdf .tvbo-graph-frame { max-height: 36rem; overflow: auto; }
+.tvbo-card-page .tvbo-graph { display: block; flex: none; width: 100%; min-width: 560px; max-width: 760px; height: auto; margin: auto; font-size: 13px; }
+.tvbo-card-page .tvbo-graph-edge { stroke: var(--card-ink-2); stroke-width: 1.25; fill: none; }
+.tvbo-card-page .tvbo-graph marker path { fill: var(--card-ink-2); }
+.tvbo-card-page .tvbo-graph .tvbo-graph-relation { fill: var(--card-ink-2); font-size: 11.5px; }
+.tvbo-card-page .tvbo-graph-node rect { fill: #fff; stroke: var(--card-control); stroke-width: 1; }
+.tvbo-card-page .tvbo-graph-node text { fill: var(--card-ink); }
+.tvbo-card-page .tvbo-graph-node--centre rect { fill: var(--card-accent-strong); stroke: var(--card-accent-strong); }
+.tvbo-card-page .tvbo-graph-node--centre text { fill: #fff; font-weight: 600; font-size: 14px; }
+.tvbo-card-page .tvbo-graph-node--count rect { fill: var(--card-surface); stroke-dasharray: 3 2; }
+.tvbo-card-page a.tvbo-graph-node:hover rect { fill: var(--card-accent-soft); stroke: var(--card-accent-strong); stroke-width: 1.5; }
+.tvbo-card-page a.tvbo-graph-node:hover text:not(.tvbo-graph-relation) { fill: var(--card-accent-strong); text-decoration: underline; }
+.tvbo-card-page .tvbo-graph-node:focus-visible { outline: none; }
+.tvbo-card-page .tvbo-graph-node:focus-visible rect { stroke: var(--card-accent-strong); stroke-width: 2.5; }
+.tvbo-card-page .tvbo-graph-badge { cursor: pointer; transform-box: fill-box; transform-origin: center; transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1); }
+.tvbo-card-page .tvbo-graph-badge circle { fill: #fff; stroke: var(--card-ink-2); stroke-width: 1.25; }
+.tvbo-card-page .tvbo-graph-badge path { stroke: var(--card-ink); stroke-width: 1.75; stroke-linecap: round; }
+.tvbo-card-page .tvbo-graph-badge:hover, .tvbo-card-page .tvbo-graph-badge:focus-visible, .tvbo-card-page .tvbo-graph-node.is-toggle:hover + .tvbo-graph-badge { transform: scale(1.35); outline: none; }
+.tvbo-card-page .tvbo-graph-node.is-toggle { cursor: pointer; }
+.tvbo-card-page .tvbo-graph-node.is-toggle:hover rect { stroke: var(--card-accent-strong); }
+.tvbo-card-page .tvbo-graph-badge:hover circle, .tvbo-card-page .tvbo-graph-badge:focus-visible circle, .tvbo-card-page .tvbo-graph-badge.is-open circle, .tvbo-card-page .tvbo-graph-node.is-toggle:hover + .tvbo-graph-badge circle { fill: var(--card-accent-strong); stroke: var(--card-accent-strong); }
+.tvbo-card-page .tvbo-graph-badge:hover path, .tvbo-card-page .tvbo-graph-badge:focus-visible path, .tvbo-card-page .tvbo-graph-badge.is-open path, .tvbo-card-page .tvbo-graph-node.is-toggle:hover + .tvbo-graph-badge path { stroke: #fff; }
+.tvbo-card-page .tvbo-graph-selection { margin: 0; color: var(--card-ink-2); font-size: 0.875rem; }
+.tvbo-card-page .tvbo-graph-selection strong { color: var(--card-ink); font-weight: 600; }
+
+/* The report tvbo writes: section headings, equations in a quiet box, tables in APA style, references with hanging indents. */
+.tvbo-card-page .model-report > h2 { font-size: 1.25rem; margin: 2rem 0 0.75rem; }
+.tvbo-card-page .model-report > h2:first-child { margin-top: 0; }
+.tvbo-card-page .model-report mjx-container[display="true"] { display: block; max-width: 100%; overflow-y: hidden; margin: 0.75rem 0 1.25rem; padding: 1rem 1.25rem; border-radius: 0.5rem; }
+.tvbo-card-page .model-report table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; border-top: 2px solid var(--card-ink); border-bottom: 2px solid var(--card-ink); margin: 0.75rem 0 1.5rem; font-variant-numeric: tabular-nums; }
+.tvbo-card-page .model-report thead th { border-bottom: 1px solid var(--card-ink); font-weight: 600; vertical-align: bottom; }
+.tvbo-card-page .model-report th, .tvbo-card-page .model-report td { border-left: 0; border-right: 0; padding: 0.375rem 1rem 0.375rem 0; background: none; }
+.tvbo-card-page .model-report td:not(:last-child) { white-space: nowrap; }
+.tvbo-card-page .model-report td:last-child { min-width: 16rem; }
+.tvbo-card-page .model-report .tvbo-references { list-style: none; padding: 0; }
+.tvbo-card-page .model-report .tvbo-references li { padding-left: 2rem; text-indent: -2rem; margin-bottom: 0.5rem; overflow-wrap: anywhere; }
+
+/* Tabs under the report, and the List/Graph switch of the statements. */
+.tvbo-card-page .tvbo-card-tabs { margin-top: 1rem; scroll-margin-top: 6rem; }
+.tvbo-card-page .tvbo-tablist { display: flex; gap: 0.25rem; overflow-x: auto; border-bottom: 1px solid var(--card-line); margin-bottom: 1.25rem; }
+.tvbo-card-page .tvbo-tablist [role="tab"] { flex: none; min-height: 2.75rem; padding: 0.5rem 1rem; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--card-ink-2); font-weight: 500; }
+.tvbo-card-page .tvbo-tablist [role="tab"]:hover { color: var(--card-ink); }
+.tvbo-card-page .tvbo-tablist [role="tab"][aria-selected="true"] { color: var(--card-ink); border-bottom-color: var(--card-accent-strong); }
+.tvbo-card-page .tvbo-tablist [role="tab"]:focus-visible { outline: 2px solid var(--card-accent-strong); outline-offset: -2px; }
+.tvbo-card-page [role="tabpanel"] > h3:first-of-type { margin-top: 0; }
+.tvbo-card-page .tvbo-view-switch { display: inline-flex; border: 1px solid var(--card-control); border-radius: 0.375rem; overflow: hidden; margin-bottom: 1rem; }
+.tvbo-card-page .tvbo-view-switch button { min-height: 2.25rem; padding: 0 1rem; border: 0; background: #fff; color: var(--card-ink); }
+.tvbo-card-page .tvbo-view-switch button + button { border-left: 1px solid var(--card-control); }
+.tvbo-card-page .tvbo-view-switch button[aria-pressed="true"] { background: var(--card-accent-soft); color: var(--card-ink); font-weight: 600; }
+.tvbo-card-page .tvbo-card-count { color: var(--card-ink-2); }
+.tvbo-card-page .tvbo-card-filter { width: 100%; max-width: 24rem; min-height: 2.5rem; margin: 0.25rem 0 1rem; padding: 0.375rem 0.75rem; border: 1px solid var(--card-control); border-radius: 0.5rem; font-size: 1rem; }
+.tvbo-card-page .tvbo-card-filter:focus-visible { outline: 2px solid var(--card-accent-strong); outline-offset: 1px; }
+
+
+.tvbo-card-page .tvbo-card-mappings ul, .tvbo-card-page .tvbo-card-members { list-style: none; padding: 0; }
+.tvbo-card-page .tvbo-card-mappings li { margin-bottom: 0.25rem; overflow-wrap: anywhere; }
+.tvbo-card-page .tvbo-card-relation { color: var(--card-ink-2); }
+.tvbo-card-page .tvbo-card-source { display: inline-block; padding: 0 0.4rem; border: 1px solid var(--card-line); border-radius: 0.25rem; background: var(--card-surface); font-size: 0.8125rem; }
+.tvbo-card-page .tvbo-card-all { margin: -0.25rem 0 0.5rem; }
+.tvbo-card-page .tvbo-card-members { columns: 16rem; column-gap: 2rem; }
+.tvbo-card-page .tvbo-card-members li { break-inside: avoid; overflow-wrap: anywhere; padding: 0.125rem 0; }
+
+.tvbo-card-page .kg-metadata { margin-top: 0; padding-top: 0; border-top: 0; font-size: inherit; }
+.tvbo-card-page .kg-metadata h4 { display: none; }
+.tvbo-card-page .kg-metadata dt, .tvbo-card-page .kg-metadata-more { color: var(--card-ink-2); }
+.tvbo-card-page .kg-metadata dd { color: inherit; }
+
+.tvbo-card-page table td { vertical-align: top; }
+.tvbo-card-page .tvbo-card-rdf td { overflow-wrap: anywhere; }
+.tvbo-card-page .tvbo-card-rdf td:first-child { width: 30%; }
 .tvbo-card-page ol { margin: 0; padding-left: 1.5rem; }
-.tvbo-card-page mjx-container[display="true"], .tvbo-card-page .model-report table { display: block; max-width: 100%; overflow-x: auto; overflow-y: hidden; }
-.tvbo-card-page .model-report th, .tvbo-card-page .model-report td { padding: 0.25rem 1rem 0.25rem 0; }
+
+@media (max-width: 600px) {
+    .tvbo-card-page h1 { font-size: 2rem; }
+    .tvbo-card-page .tvbo-card-thumb { width: 4.5rem; }
+    .tvbo-card-page .btn { min-height: 2.75rem; }
+    .tvbo-card-page .tvbo-card-graph { min-height: 22rem; }
+    .tvbo-card-page .tvbo-card-rdf tr { display: grid; }
+    .tvbo-card-page .tvbo-card-rdf td:first-child { width: auto; border-bottom: 0; padding-bottom: 0; color: var(--card-ink-2); }
+    .tvbo-card-page .model-report table { display: block; border-bottom-width: 1px; }
+    .tvbo-card-page .model-report thead { display: none; }
+    .tvbo-card-page .model-report tbody, .tvbo-card-page .model-report tr { display: block; }
+    .tvbo-card-page .model-report tr { padding: 0.5rem 0; border-bottom: 1px solid var(--card-line); }
+    .tvbo-card-page .model-report td { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: 0.75rem; padding: 0.125rem 0; white-space: normal; min-width: 0; text-align: left; }
+    .tvbo-card-page .model-report td:empty { display: none; }
+    .tvbo-card-page .model-report td::before { content: attr(data-label); color: var(--card-ink-2); overflow-wrap: anywhere; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .tvbo-card-page .tvbo-graph-badge { transition: none; }
+}

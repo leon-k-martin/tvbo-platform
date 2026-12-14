@@ -726,11 +726,11 @@ class KnowledgeGraphBrowser {
 
             const kgType = facet.field === 'type' ? KGTypes.get(value) : null;
             const displayLabel = kgType ? kgType.label : value;
-            const typeIcon = kgType ? `<i class="facet-type-icon ${kgType.icon}" style="color:${kgType.color}"></i>` : '';
+            const typeIcon = kgType ? `<span class="facet-type-icon" style="--kg-accent:${kgType.color}"><i class="${kgType.icon}" aria-hidden="true"></i></span>` : '';
 
             facetItem.innerHTML = `
                 <input type="checkbox" class="facet-checkbox" ${isActive ? 'checked' : ''}>
-                ${typeIcon}<span class="facet-label">${KGComponents.escapeHtml(displayLabel)}</span>
+                ${typeIcon}<span class="facet-label" title="${KGComponents.escapeHtml(displayLabel)}">${KGComponents.escapeHtml(displayLabel)}</span>
                 <span class="facet-count">${count}</span>
             `;
 

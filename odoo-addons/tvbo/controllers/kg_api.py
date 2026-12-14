@@ -385,6 +385,11 @@ def _unless_unreadable(what):
         _logger.warning('KG links %s skipped: %s', what, exc)
 
 
+def _citations(references):
+    """The citekeys in *references*, a record's ``references`` text, as links to their papers: ``{text: citekey, href: https://doi.org/<doi>}``, without ``href`` for a key the bibliography gives no DOI."""
+    return [{'text': key, **({'href': f"https://doi.org/{doi}"} if (doi := bibliography.study(key).get('doi')) else {})} for key in references.split()]
+
+
 def _related(records):
     """Each record's links to the records the current user may see, by field, as ``_link_summaries`` gives them; a field the database cannot read is left out."""
     links = {}
@@ -808,6 +813,8 @@ class KnowledgeGraphAPI(http.Controller):
         pages = ingest.record_page(request.env, cfg['model'], [item['id'] for item in items])
         for item in items:
             item['page'] = f"/ontology/{pages[item['id']]}" if item['id'] in pages else f"/tvbo/kg/{entity_type}/{item['id']}"
+            if item.get('references'):
+                item['citations'] = _citations(item['references'])
         if links:
             kept = records.browse([item['id'] for item in items])
             related, used_by = _related(kept), _used_by(kept | records.browse([copy_id for item in items for copy_id in item['copies']]), twins)

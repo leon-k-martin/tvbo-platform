@@ -358,34 +358,31 @@
    CARD: kg_types.js says what a card shows, this how it looks; tune a card through the variables below.
    ====================================== */
 .kg-card {
-    --kg-accent: #a0aec0; /* the type's colour, set on each card from kg_types.js */
+    --kg-accent: #a0aec0; /* the type's colour, set on each card from kg_types.js and shown only as the tint behind its icon */
     --kg-card-bg: #fff;
-    --kg-card-border: #e2e8f0;
-    --kg-card-ink: #1a202c;
-    --kg-card-muted: #4a5568;
-    --kg-card-faint: #718096;
-    --kg-card-fact-bg: #f7fafc;
-    --kg-card-link: #2b6cb0;
-    --kg-card-radius: 10px;
-    --kg-card-pad: 18px;
+    --kg-card-fact-bg: #f5f5f7;
+    --kg-card-ink: #1d1d1f;
+    --kg-card-muted: #5b6370;
+    --kg-card-link: #1a6aa6;
+    --kg-card-radius: 16px;
+    --kg-card-pad: 20px;
     --kg-card-desc-lines: 3;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
     min-width: 0;
     padding: var(--kg-card-pad);
     background: var(--kg-card-bg);
-    border: 1px solid var(--kg-card-border);
-    border-top: 3px solid var(--kg-accent);
+    border: 0;
     border-radius: var(--kg-card-radius);
     color: var(--kg-card-ink);
     overflow-wrap: anywhere;
     cursor: pointer;
-    transition: box-shadow 0.15s ease;
+    transition: box-shadow 150ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 .kg-card:hover {
-    box-shadow: 0 6px 18px rgba(26, 32, 44, 0.08);
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.06), 0 6px 20px rgb(0 0 0 / 0.07);
 }
 
 .kg-card:focus-visible {
@@ -396,17 +393,22 @@
 .kg-card-type {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     margin: 0;
-    font-size: 0.78rem;
-    font-weight: 600;
+    font-size: 0.8125rem;
+    font-weight: 500;
     color: var(--kg-card-muted);
 }
 
 .kg-card-type i {
-    width: 14px;
-    text-align: center;
-    color: var(--kg-accent);
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--kg-accent) 22%, #fff);
+    color: var(--kg-card-ink);
+    font-size: 0.75rem;
 }
 
 .kg-card-title {
@@ -415,9 +417,10 @@
     -webkit-box-orient: vertical;
     overflow: hidden;
     margin: 0;
-    font-size: 1.02rem;
-    font-weight: 700;
+    font-size: 1.0625rem;
+    font-weight: 600;
     line-height: 1.3;
+    letter-spacing: -0.01em;
     color: var(--kg-card-ink);
 }
 
@@ -426,28 +429,28 @@
     font-family: 'Times New Roman', serif;
     font-style: italic;
     font-weight: 400;
-    color: #5e35b1;
+    color: var(--kg-card-muted);
 }
 
 .kg-card-byline {
     margin: 0;
-    font-size: 0.88rem;
+    font-size: 0.875rem;
     color: var(--kg-card-muted);
 }
 
 .kg-card-body {
     display: flex;
-    gap: 12px;
+    gap: 14px;
     align-items: flex-start;
 }
 
 .kg-card-thumb {
-    flex: 0 0 72px;
-    width: 72px;
-    height: 72px;
+    flex: 0 0 64px;
+    width: 64px;
+    height: 64px;
     object-fit: cover;
-    border: 1px solid var(--kg-card-border);
-    border-radius: 6px;
+    border-radius: 10px;
+    background: var(--kg-card-fact-bg);
 }
 
 .kg-card-text {
@@ -461,8 +464,8 @@
     -webkit-box-orient: vertical;
     overflow: hidden;
     margin: 0;
-    font-size: 0.88rem;
-    line-height: 1.5;
+    font-size: 0.90625rem;
+    line-height: 1.45;
     color: var(--kg-card-muted);
 }
 
@@ -473,10 +476,13 @@
     font-size: 0.85rem;
 }
 
+/* At most three facts, on one line, as quiet grey pills. */
 .kg-card-facts {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
+    max-height: 1.75rem;
+    overflow: hidden;
     margin: 2px 0 0;
     padding: 0;
     list-style: none;
@@ -485,18 +491,23 @@
 .kg-card-facts li {
     max-width: 100%;
     overflow: hidden;
-    padding: 3px 8px;
-    border-radius: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
     background: var(--kg-card-fact-bg);
-    font-size: 0.78rem;
+    color: var(--kg-card-ink);
+    font-size: 0.75rem;
     line-height: 1.4;
     white-space: nowrap;
     text-overflow: ellipsis;
 }
 
+.kg-card-facts li:nth-child(n + 4) {
+    display: none;
+}
+
 .kg-fact-label {
     margin-right: 4px;
-    color: var(--kg-card-faint);
+    color: var(--kg-card-muted);
 }
 
 .kg-card-links {
@@ -504,18 +515,24 @@
     flex-wrap: wrap;
     gap: 4px 16px;
     margin: auto 0 0;
-    padding-top: 4px;
-    font-size: 0.85rem;
+    padding-top: 6px;
+    font-size: 0.875rem;
 }
 
 .kg-card-links a {
-    font-weight: 600;
+    font-weight: 500;
     color: var(--kg-card-link);
     text-decoration: none;
 }
 
 .kg-card-links a:hover {
     text-decoration: underline;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .kg-card {
+        transition: none;
+    }
 }
 
 /* ======================================
