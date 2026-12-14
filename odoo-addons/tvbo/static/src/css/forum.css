@@ -23,6 +23,8 @@
     --tvbo-tt-question-ink: var(--tvbo-accent-ink);
     --tvbo-tt-discussion: #b5701a;
     --tvbo-tt-discussion-ink: #8a560f;
+    --tvbo-tt-proposal: #6b4fbb;
+    --tvbo-tt-proposal-ink: #553c9a;
 }
 
 .tvbo-tt-badge {
@@ -50,12 +52,17 @@
     background: color-mix(in srgb, var(--tvbo-tt-discussion) 8%, transparent);
 }
 
+.tvbo-tt-badge--proposal {
+    color: var(--tvbo-tt-proposal-ink);
+    background: color-mix(in srgb, var(--tvbo-tt-proposal) 8%, transparent);
+}
+
 .tvbo-tt-badge .fa {
     font-size: 0.85em;
     opacity: 0.8;
 }
 
-/* Ask/edit form: two cards rather than a select, because the choice changes how the thread behaves. */
+/* Ask/edit form: cards rather than a select, because the choice changes how the thread behaves. */
 
 .tvbo-tt-choice {
     display: grid;
@@ -84,6 +91,7 @@
 
 .tvbo-tt-option--question { --accent: var(--tvbo-tt-question); }
 .tvbo-tt-option--discussion { --accent: var(--tvbo-tt-discussion); }
+.tvbo-tt-option--proposal { --accent: var(--tvbo-tt-proposal); }
 
 .tvbo-tt-option:has(input:checked) {
     border-color: var(--accent);
@@ -120,6 +128,66 @@
         transition: none;
     }
 }
+
+/* A proposal: its decision beside its kind, the ontology term it is about under the title, and the decision under the post. */
+
+.website_forum .tvbo-decision {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 999px;
+    padding: 0.1rem 0.55rem;
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 1.5;
+    white-space: nowrap;
+    background: #eef0f3;
+    color: #4a5260;
+}
+
+.website_forum .tvbo-decision--accepted { background: #e3f3e8; color: var(--tvbo-accepted); }
+.website_forum .tvbo-decision--declined { background: #f6e9e6; color: var(--tvbo-declined); }
+
+.website_forum .tvbo-forum-term {
+    color: var(--tvbo-muted);
+    margin: 0.25rem 0 0;
+    overflow-wrap: anywhere;
+}
+
+.website_forum .tvbo-forum-term code {
+    margin-left: 0.5rem;
+    font-size: 0.8125rem;
+    color: var(--tvbo-muted);
+}
+
+.website_forum .tvbo-proposal {
+    margin: 0.5rem 0 1.5rem;
+    padding: 1rem 1.25rem;
+    border: 1px solid var(--tvbo-hair);
+    border-radius: var(--tvbo-radius);
+    background: var(--tvbo-panel);
+}
+
+.website_forum .tvbo-proposal p { margin: 0; }
+
+.website_forum .tvbo-proposal-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 0.75rem;
+    margin-top: 0.75rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--tvbo-hair);
+}
+
+.website_forum .tvbo-proposal-form label {
+    display: grid;
+    gap: 0.25rem;
+    margin: 0;
+    font-size: 0.8125rem;
+    color: var(--tvbo-muted);
+}
+
+.website_forum .tvbo-proposal-form label:has(input[type="url"]) { flex: 1 1 18rem; }
 
 /* Page shell */
 .website_forum .o_wforum_content_wrapper {

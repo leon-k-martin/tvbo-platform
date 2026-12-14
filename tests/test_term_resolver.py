@@ -341,3 +341,12 @@ def test_the_neighbours_of_a_term_are_what_expanding_it_adds(referenced):
     iri = term_resolver.term_iri("Model")
     texts = {item["text"] for item in term_resolver.neighbours(referenced, iri, term_resolver.references(referenced, iri))}
     assert "32 instances" in texts
+
+
+def test_a_forum_topic_names_a_term_by_its_label_definition_and_page(graph):
+    assert term_resolver.about(graph, "https://w3id.org/tvbo/Dynamics") == {"iri": "https://w3id.org/tvbo/Dynamics", "label": "Dynamics", "definition": "A system of <equations> & parameters.", "url": "/ontology/Dynamics"}
+
+
+@pytest.mark.parametrize("iri", ["https://w3id.org/tvbo/Nothing", "https://example.org/dynamics", "javascript:alert(1)"])
+def test_a_forum_topic_links_no_iri_outside_the_ontology(graph, iri):
+    assert term_resolver.about(graph, iri) is None

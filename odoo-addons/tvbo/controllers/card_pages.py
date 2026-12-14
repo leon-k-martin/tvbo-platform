@@ -8,6 +8,7 @@ from urllib.parse import urlencode
 
 from odoo import http
 from odoo.http import request
+from rdflib.namespace import OWL, SKOS
 
 from ..models import ingest
 from .assets import json_payload
@@ -19,6 +20,8 @@ CODE_FORMATS = {"numpy": ("NumPy", ".py"), "jax": ("JAX", ".py"), "tvb": ("TVB",
 """The code tvbo writes for a model, by its format name: the label the Download menu shows and the file's suffix."""
 CODE_TYPES = ("dynamics",)
 """The knowledge-graph types whose records tvbo can write as code."""
+KINDS_WITH_NARROWER = (str(OWL.Class), str(SKOS.Concept))
+"""The types of term under which a narrower term can be proposed."""
 
 
 def record_item(entity_type, record_id):
@@ -36,11 +39,25 @@ def _total(groups):
     return sum(group["total"] for group in groups)
 
 
+def forum_topics(iri, intents):
+    """The community forum's topics about the TVB-O term *iri*, latest activity first, and the links that start a post about it for each of *intents* (``controllers.forum.INTENTS``); ``None`` without the forum."""
+    forum = request.env.ref("tvbo.forum_community", raise_if_not_found=False)
+    if not forum:
+        return None
+    ask = f"/forum/{request.env['ir.http']._slug(forum)}/ask?"
+    return {
+        "topics": request.env["forum.post"].search([("forum_id", "=", forum.id), ("parent_id", "=", False), ("state", "in", ("active", "close")), ("can_view", "=", True), ("term_iri", "=", iri)], order="last_activity_date desc"),
+        "ask": {intent: ask + urlencode({"intent": intent, "term": iri}) for intent in intents},
+    }
+
+
 def values(title, iri, view=None, references=(), item=None, referenced_by=None, name=None, graphs=None):
-    """The ``tvbo.ontology_term`` values of a page about *title*, whose identifier is *iri*: the RDF *view*, *references* and *graphs* (its ``neighbourhood`` and its ``statements`` drawn as ``term_resolver.neighbourhood`` lays them out) of a TVB-O term, the knowledge-graph *item* of the record it is, or both. ``sections`` splits the references into the term's place in the ontology and what refers to it, ``tabs`` names the tabs the page has, and ``code_formats`` lists the code tvbo can write for the record. With *referenced_by*, a property's CURIE, the page is the full list of the terms that point at *iri* through it; *name* is the term's path under ``/ontology/``."""
+    """The ``tvbo.ontology_term`` values of a page about *title*, whose identifier is *iri*: the RDF *view*, *references* and *graphs* (its ``neighbourhood`` and its ``statements`` drawn as ``term_resolver.neighbourhood`` lays them out) of a TVB-O term, the knowledge-graph *item* of the record it is, or both. ``sections`` splits the references into the term's place in the ontology and what refers to it, ``tabs`` names the tabs the page has, ``discussion`` holds the forum's topics about a term (:func:`forum_topics`), and ``code_formats`` lists the code tvbo can write for the record. With *referenced_by*, a property's CURIE, the page is the full list of the terms that point at *iri* through it; *name* is the term's path under ``/ontology/``."""
     view = view or {"blocks": [], "serialisations": []}
     sections = [(heading, [group for group in references if group["hierarchy"] == hierarchy]) for heading, hierarchy in (("In the ontology", True), ("Referenced by", False))]
     term = view["blocks"][0] if view["blocks"] else None
+    narrower = term and any(rdf_type["href"] in KINDS_WITH_NARROWER for rdf_type in term["types"])
+    discussion = term and not referenced_by and forum_topics(iri, ("change", "new", "question") if narrower else ("change", "question"))
     used_by = sum(summary["count"] for summary in (item or {}).get("used_by", {}).values())
     tabs = [(key, label) for key, label, shown in (
         ("report", "Report", item and item.get("report_url")),
@@ -49,6 +66,7 @@ def values(title, iri, view=None, references=(), item=None, referenced_by=None, 
         ("vocabularies", f"Other vocabularies ({len(term['mappings']) if term else 0})", term and term["mappings"]),
         ("metadata", "Metadata", item),
         ("statements", f"All statements ({sum(len(block['rows']) for block in view['blocks'])})", term),
+        ("discussion", f"Discussion ({len(discussion['topics']) if discussion else 0})", discussion),
     ) if shown]
     if item:
         browse = f"/tvbo/kg?open={item['type']}:{item['id']}"
@@ -69,6 +87,7 @@ def values(title, iri, view=None, references=(), item=None, referenced_by=None, 
         "item_json": json.dumps(item, default=str) if item else None,
         "browse": browse,
         "graphs": graphs,
+        "discussion": discussion,
         "graphs_json": {key: json.dumps(drawing) for key, drawing in (graphs or {}).items()},
         "code_formats": [(code_format, label, suffix) for code_format, (label, suffix) in CODE_FORMATS.items()] if item and item["type"] in CODE_TYPES else [],
     }

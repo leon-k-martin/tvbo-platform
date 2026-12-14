@@ -386,6 +386,14 @@ def _page(iri):
     return "/ontology/" + iri.removeprefix(TERM_BASE) if iri.startswith(TERM_BASE) else str(iri)
 
 
+def about(graph, iri):
+    """Return the TVB-O term `iri` as a forum topic names it: its IRI, label, first definition and page; ``None`` for an IRI outside TVB-O or one `graph` says nothing about."""
+    iri = URIRef(iri)
+    if not iri.startswith(TERM_BASE) or (iri, None, None) not in graph:
+        return None
+    return {"iri": str(iri), "label": _label(graph, iri), "definition": next((str(o) for p in DESCRIPTIONS for o in graph.objects(iri, p)), None), "url": _page(str(iri))}
+
+
 def _layout(centre_id, label, sides):
     """Place the centre and the nodes of each side and draw an edge from the centre's border to each node's. A node names its relation on a first, smaller line, so the edges need no labels; the box is as tall as the sides in use."""
     band = NODE_HEIGHT + 56

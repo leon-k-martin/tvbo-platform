@@ -13,12 +13,12 @@
             <field name="privacy">public</field>
             <field name="active" eval="True"/>
             <field name="sequence">10</field>
-            <field name="description">Ask about building brain models with TVBO, or discuss the field — the schema, simulation backends, connectomes, papers and methods. Post a Question when there is an answer to accept, a Discussion when there is not.</field>
+            <field name="description">Ask about building brain models with TVBO, discuss the field — the schema, simulation backends, connectomes, papers and methods — and propose terms for the ontology. Post a Question when there is an answer to accept, a Discussion when there is not, and a Proposal for a new term or a change to one.</field>
             <field name="welcome_message" type="html">
                 <div class="jumbotron m-0 py-5">
                     <div class="container">
                         <h1 class="display-6">Brain modeling, in the open</h1>
-                        <p class="lead">Questions about the schema, simulation backends, connectomes, the Experiment Builder or the Python package — and discussions about methods, papers and where TVBO should go next. Both live here; you pick which one you are posting.</p>
+                        <p class="lead">Questions about the schema, simulation backends, connectomes, the Experiment Builder or the Python package, discussions about methods, papers and where TVBO should go next, and proposals for the terms of the ontology. All three live here; you pick which one you are posting.</p>
                         <p>Reading is open to everyone. To post, create an account and confirm your email address.</p>
                         <a class="btn btn-primary" href="/web/signup">Create an account</a>
                         <a class="btn btn-outline-light" href="/web/login">Log in</a>
@@ -28,15 +28,21 @@
             </field>
             <field name="faq" type="html">
                 <div>
-                    <h3>Questions and discussions</h3>
-                    <p>Every topic is one of two kinds, chosen when you post and changeable
-                        afterwards. Nothing else differs — same forum, same tags, same search.</p>
+                    <h3>Questions, discussions and proposals</h3>
+                    <p>Every topic is one of three kinds, chosen when you post and changeable afterwards. Nothing else differs — same forum, same tags, same search.</p>
                     <ul>
-                        <li><b>Question</b> — there is a concrete answer. Replies are voted on and
-                            you mark the one that solved it, so the thread stays useful to the next
-                            person who hits the same wall.</li>
-                        <li><b>Discussion</b> — there is no single right answer. The thread stays
-                            open and nothing gets accepted.</li>
+                        <li><b>Question</b> — there is a concrete answer. Replies are voted on and you mark the one that solved it, so the thread stays useful to the next person who hits the same wall.</li>
+                        <li><b>Discussion</b> — there is no single right answer. The thread stays open and nothing gets accepted.</li>
+                        <li><b>Proposal</b> — a new term for the ontology, or a change to a term or to a curated record. Others reply and vote, and the tvbo maintainers decide.</li>
+                    </ul>
+
+                    <h3>Proposing ontology terms</h3>
+                    <p>Every page of the ontology has a Discussion tab, which lists what has been said about the term and lets you propose a change to it, propose a new term under it, or ask about it. When you do not know where a new term belongs, <a href="ask?intent=new">propose it here</a>.</p>
+                    <ul>
+                        <li>Name the term, define it in one or two sentences (what kind of thing it is, and what sets it apart from others of that kind), say which models, studies or parameters need it, and cite a source.</li>
+                        <li>Anyone signed in can reply with another wording and vote for the wording they prefer.</li>
+                        <li>The tvbo maintainers decide. An accepted proposal becomes a pull request against <a href="https://github.com/virtual-twin/tvbo">tvbo</a>, where the schema, the ontology and the curated records live, and ships in the next release of the ontology; the thread is marked Accepted and links the change. A declined proposal is marked Declined, and a reply says why.</li>
+                        <li>An issue or a pull request on GitHub works as well; the <a href="https://github.com/virtual-twin/tvbo/blob/main/CONTRIBUTING.md">contributing guide</a> describes both routes.</li>
                     </ul>
 
                     <h3>What to ask</h3>
@@ -77,13 +83,8 @@
                     </ul>
 
                     <h3>Voting, karma and moderation</h3>
-                    <p>Confirming your email address grants the karma needed to post and vote.
-                        Upvote what is useful and correct; on a question, the asker accepts the
-                        reply that solved the problem. Karma accumulates as your posts are upvoted
-                        and accepted, and unlocks editing and moderation abilities.</p>
-                    <p>A brand-new account's first post is reviewed by a moderator before it
-                        appears — a spam gate, not a judgement on the post. Everything after that
-                        is published immediately.</p>
+                    <p>Confirming your email address grants the karma needed to post and vote. Upvote what is useful and correct; on a question, the asker accepts the reply that solved the problem. Karma accumulates as your posts are upvoted and accepted, and unlocks editing and moderation abilities.</p>
+                    <p>A brand-new account's first post is reviewed by a moderator before it appears — a spam gate, not a judgement on the post. Everything after that is published immediately.</p>
                 </div>
             </field>
             <field name="karma_ask">3</field>
@@ -94,10 +95,7 @@
             <field name="karma_editor">3</field>
         </record>
 
-        <!-- Runs AFTER the record above: <function eval> is evaluated inline while the file is
-             parsed, so ref('forum_community') only resolves once that record exists. Odoo's own
-             Help forum carries noupdate="1" and the pre-merge tvbo Help room may still hold posts,
-             so both are folded in here with a plain ORM call rather than a data-file archive. -->
+        <!-- Runs AFTER the record above: <function eval> is evaluated inline while the file is parsed, so ref('forum_community') only resolves once that record exists. Odoo's own Help forum carries noupdate="1" and the pre-merge tvbo Help room may still hold posts, so both are folded in here with a plain ORM call rather than a data-file archive. -->
         <function model="forum.forum" name="_tvbo_retire_split_forums"/>
 
         <!-- Repoint Odoo's post-install "open the forum" action, which hardcodes its own forum. -->

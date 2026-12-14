@@ -1,14 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
 
-    <!-- Odoo gates /forum behind a room picker whenever more than one forum is active, and keys
-         the whole accepted-answer flow off forum.mode. TVBO ships a single forum in `discussions`
-         mode, so the picker is gone and these views move that flow onto forum.post.topic_type. -->
+    <!-- Odoo gates /forum behind a room picker whenever more than one forum is active, and keys the whole accepted-answer flow off forum.mode. TVBO ships a single forum in `discussions` mode, so the picker is gone and these views move that flow onto forum.post.topic_type. -->
 
     <template id="tvbo_topic_type_badge" name="TVBO: topic type badge">
         <span t-attf-class="tvbo-tt-badge tvbo-tt-badge--#{_topic_type or 'question'}">
-            <i t-attf-class="fa #{'fa-comments-o' if _topic_type == 'discussion' else 'fa-question-circle-o'}"/>
+            <i t-att-class="'fa ' + {'discussion': 'fa-comments-o', 'proposal': 'fa-pencil-square-o'}.get(_topic_type, 'fa-question-circle-o')"/>
             <t t-if="_topic_type == 'discussion'">Discussion</t>
+            <t t-elif="_topic_type == 'proposal'">Proposal</t>
             <t t-else="">Question</t>
         </span>
     </template>
@@ -16,7 +15,8 @@
     <template id="tvbo_topic_type_field" name="TVBO: topic type chooser">
         <t t-set="_topic_types" t-value="[
             ('question', 'Question', 'It has a definite answer — replies are voted on and you accept the one that solved it.'),
-            ('discussion', 'Discussion', 'It is open-ended — the thread stays open and nothing gets accepted.')]"/>
+            ('discussion', 'Discussion', 'It is open-ended — the thread stays open and nothing gets accepted.'),
+            ('proposal', 'Proposal', 'A new ontology term or a change to one — others reply and vote, and the tvbo maintainers decide.')]"/>
         <div class="row mb-3">
             <label class="form-label col-lg-2">This post is a</label>
             <div class="col">
@@ -32,13 +32,65 @@
         </div>
     </template>
 
+    <template id="tvbo_proposal_state" name="TVBO: decision on a proposal">
+        <span t-attf-class="tvbo-decision tvbo-decision--#{_post.proposal_state}" t-field="_post.proposal_state"/>
+    </template>
+
+    <!-- Under a proposal: what happens to it, the change it led to, and for the maintainers the form that records their decision. -->
+    <template id="tvbo_proposal_decision" name="TVBO: deciding a proposal">
+        <section t-attf-class="tvbo-proposal tvbo-proposal--#{question.proposal_state}" aria-label="Decision">
+            <p t-if="question.proposal_state == 'open'">Open. Anyone signed in can reply and vote. The tvbo maintainers decide once the discussion has settled, and an accepted change ships in the next release of the ontology.</p>
+            <p t-elif="question.proposal_state == 'accepted'">Accepted by the tvbo maintainers.<t t-if="question.change_url"> <a t-att-href="question.change_url">See the change</a>.</t></p>
+            <p t-else="">Declined by the tvbo maintainers. The replies say why.</p>
+            <form t-if="request.env.user.has_group('tvbo.group_tvbo_reviewer')" method="post" class="tvbo-proposal-form"
+                  t-attf-action="/forum/#{slug(forum)}/post/#{slug(question)}/decision">
+                <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
+                <label>Decision
+                    <select name="proposal_state" class="form-select form-select-sm">
+                        <option t-foreach="question._fields['proposal_state'].selection" t-as="_state" t-att-value="_state[0]" t-att-selected="_state[0] == question.proposal_state" t-out="_state[1]"/>
+                    </select>
+                </label>
+                <label>Change (pull request or release)
+                    <input type="url" name="change_url" class="form-control form-control-sm" t-att-value="question.change_url" placeholder="https://github.com/virtual-twin/tvbo/pull/…"/>
+                </label>
+                <button type="submit" class="btn btn-sm btn-primary">Save the decision</button>
+            </form>
+        </section>
+    </template>
+
+    <!-- The outline a term page's buttons start a post with; controllers/forum.prefill renders it into the editor. It holds no links, which Odoo refuses from users below the forum's karma_editor; the thread links the term above the post. -->
+    <template id="forum_post_outline" name="TVBO: outline of a post about an ontology term">
+        <t t-if="intent == 'change'">
+            <p><strong>Term:</strong> <t t-out="term['label']"/> (<code t-out="term['iri']"/>)</p>
+            <p t-if="term['definition']"><strong>Current definition:</strong> <t t-out="term['definition']"/></p>
+            <p><strong>Proposed change:</strong> </p>
+            <p><strong>Reason:</strong> </p>
+            <p><strong>Sources (DOI or link):</strong> </p>
+        </t>
+        <t t-elif="intent == 'new'">
+            <p><strong>Name:</strong> </p>
+            <p><strong>Definition:</strong> </p>
+            <p t-if="term"><strong>Broader term:</strong> <t t-out="term['label']"/> (<code t-out="term['iri']"/>)</p>
+            <p><strong>Used by (models, studies or parameters):</strong> </p>
+            <p><strong>Sources (DOI or link):</strong> </p>
+        </t>
+    </template>
+
     <!-- Ask form: choose the kind up front, and drop Odoo's Canadian-tax example copy. -->
     <template id="tvbo_forum_new_question" inherit_id="website_forum.new_question" name="TVBO: new post form">
         <xpath expr="//t[@t-set='_page_name_label']" position="replace">
             <t t-set="_page_name_label">Write a post</t>
         </xpath>
         <xpath expr="//div[hasclass('row','mb-3')]" position="before">
+            <t t-set="_topic_type" t-value="topic_type"/>
             <t t-call="tvbo.tvbo_topic_type_field"/>
+            <div t-if="term" class="row mb-3">
+                <span class="form-label col-lg-2">Ontology term</span>
+                <div class="col tvbo-forum-term">
+                    <input type="hidden" name="term" t-att-value="term['iri']"/>
+                    <a t-att-href="term['url']" t-out="term['label']"/> <code t-out="term['iri']"/>
+                </div>
+            </div>
         </xpath>
         <xpath expr="//div[@id='newQuestionExample']" position="replace">
             <div class="collapse" id="newQuestionExample">
@@ -79,15 +131,25 @@
         <xpath expr="//span[hasclass('bg-success')]" position="attributes">
             <attribute name="t-if">question.has_validated_answer</attribute>
         </xpath>
+        <xpath expr="//div[hasclass('o_wforum_index_entry_title')]//a" position="after">
+            <t t-if="question.topic_type == 'proposal' and question.proposal_state != 'open'" t-call="tvbo.tvbo_proposal_state">
+                <t t-set="_post" t-value="question"/>
+            </t>
+        </xpath>
     </template>
 
-    <!-- Thread page: the kind sits next to the title, where it explains the accept button.
-         Both the title and the filter dropdown live in forum_model_nav, not in header. -->
+    <!-- Thread page: the kind sits next to the title, where it explains the accept button. Both the title and the filter dropdown live in forum_model_nav, not in header. -->
     <template id="tvbo_forum_nav" inherit_id="website_forum.forum_model_nav" name="TVBO: topic kind and filters">
         <xpath expr="//h1[@t-out='question.name']" position="before">
             <t t-call="tvbo.tvbo_topic_type_badge">
                 <t t-set="_topic_type" t-value="question.topic_type"/>
             </t>
+            <t t-if="question.topic_type == 'proposal'" t-call="tvbo.tvbo_proposal_state">
+                <t t-set="_post" t-value="question"/>
+            </t>
+        </xpath>
+        <xpath expr="//h1[@t-out='question.name']/.." position="after">
+            <p t-if="question.term_url" class="tvbo-forum-term">About the ontology term <a t-att-href="question.term_url" t-out="question.term_label"/></p>
         </xpath>
         <!-- Solved/Unsolved are useful on a mixed index; Odoo hides them outside `questions` mode. -->
         <xpath expr="//t[@t-if=&quot;not forum or (forum and forum.mode == 'questions')&quot;]" position="replace">
@@ -96,6 +158,9 @@
             </a>
             <a t-attf-href="?#{ keep_query('search', 'sorting', 'my', filters='discussions') }"
                 class="dropdown-item">Discussions
+            </a>
+            <a t-attf-href="?#{ keep_query('search', 'sorting', 'my', filters='proposals') }"
+                class="dropdown-item">Proposals
             </a>
             <div class="dropdown-divider"/>
             <a t-attf-href="?#{ keep_query('search', 'sorting', 'my', filters='solved') }"
@@ -108,6 +173,7 @@
         <xpath expr="//t[@t-if=&quot;filters == 'solved'&quot;]" position="before">
             <t t-if="filters == 'questions'">Questions</t>
             <t t-if="filters == 'discussions'">Discussions</t>
+            <t t-if="filters == 'proposals'">Proposals</t>
         </xpath>
     </template>
 
@@ -119,8 +185,7 @@
         <xpath expr="//a[contains(@t-attf-class, 'o_wforum_validate_toggler')]" position="attributes">
             <attribute name="t-if">question.can_answer and question.topic_type == 'question'</attribute>
         </xpath>
-        <!-- Odoo assumes one reply per person, which only holds in `questions` mode: with two
-             the recordset stops being a singleton and the thread 500s on user_answer.id. -->
+        <!-- Odoo assumes one reply per person, which only holds in `questions` mode: with two the recordset stops being a singleton and the thread 500s on user_answer.id. -->
         <xpath expr="//t[@t-set='user_answer']" position="attributes">
             <attribute name="t-value">uid and post_id.child_ids.filtered(lambda a: a.create_uid.id == uid)[-1:]</attribute>
         </xpath>
@@ -136,15 +201,17 @@
 
     <template id="tvbo_forum_thread_replies" inherit_id="website_forum.post_description_full"
               name="TVBO: replying to a thread">
-        <!-- `discussions` mode already renders the reply form after your first reply; without
-             this the button that unfolds it disappears, so the thread silently closes to you. -->
+        <xpath expr="//t[@t-call='website_forum.post_display'][t[@t-value='question']]" position="after">
+            <t t-if="question.topic_type == 'proposal'" t-call="tvbo.tvbo_proposal_decision"/>
+        </xpath>
+        <!-- `discussions` mode already renders the reply form after your first reply; without this the button that unfolds it disappears, so the thread silently closes to you. -->
         <xpath expr="//div[hasclass('d-flex','mt-3')]" position="attributes">
             <attribute name="t-if">uid and question.can_answer and question.state == 'active' and question.active != False</attribute>
         </xpath>
         <xpath expr="//section[hasclass('alert-info')]" position="replace">
             <section t-elif="uid and question.state == 'active' and not forum.has_pending_post and question.can_answer"
                      class="alert alert-info mt-3 mb-0">
-                <t t-if="question.topic_type == 'discussion'">
+                <t t-if="question.topic_type != 'question'">
                     <h5>Nobody has replied yet</h5>
                     <span>Start the discussion</span>
                 </t>

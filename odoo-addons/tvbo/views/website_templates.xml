@@ -10,7 +10,7 @@
     <!-- TVBO Main Stylesheet - Injected into all pages -->
     <template id="tvbo_main_css" inherit_id="website.layout" name="TVBO Main CSS">
         <xpath expr="//head" position="inside">
-            <link rel="stylesheet" href="/tvbo/z/src/css/main.css?v=5" />
+            <link rel="stylesheet" href="/tvbo/z/src/css/main.css?v=6" />
         </xpath>
     </template>
 

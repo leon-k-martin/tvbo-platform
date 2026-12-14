@@ -118,6 +118,17 @@
 .tvbo-card-page .tvbo-card-members { columns: 16rem; column-gap: 2rem; }
 .tvbo-card-page .tvbo-card-members li { break-inside: avoid; overflow-wrap: anywhere; padding: 0.125rem 0; }
 
+/* Discussion: the forum's topics about the term, and the buttons that start one. */
+.tvbo-card-page .tvbo-card-discussion > .tvbo-card-count, .tvbo-card-page .tvbo-card-topics { max-width: var(--card-measure); }
+.tvbo-card-page .tvbo-card-topics { list-style: none; padding: 0; margin: 1rem 0 1.5rem; }
+.tvbo-card-page .tvbo-card-topics li { display: grid; gap: 0.125rem; padding: 0.75rem 0; border-top: 1px solid var(--card-line); }
+.tvbo-card-page .tvbo-card-topics li:last-child { border-bottom: 1px solid var(--card-line); }
+.tvbo-card-page .tvbo-card-topics a { font-weight: 500; }
+.tvbo-card-page .tvbo-card-topic-meta { color: var(--card-ink-2); font-size: 0.875rem; }
+.tvbo-card-page .tvbo-card-empty { color: var(--card-ink-2); margin: 1rem 0 1.5rem; }
+.tvbo-card-page .tvbo-decision { font-weight: 600; }
+.tvbo-card-page .tvbo-decision--accepted { color: var(--tvbo-accepted); }
+.tvbo-card-page .tvbo-decision--declined { color: var(--tvbo-declined); }
 .tvbo-card-page .kg-metadata { margin-top: 0; padding-top: 0; border-top: 0; font-size: inherit; }
 .tvbo-card-page .kg-metadata h4 { display: none; }
 .tvbo-card-page .kg-metadata dt, .tvbo-card-page .kg-metadata-more { color: var(--card-ink-2); }

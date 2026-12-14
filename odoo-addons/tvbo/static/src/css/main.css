@@ -277,3 +277,6 @@ a:hover {
 .tvbo-footer a:hover, .tvbo-footer a:focus-visible { color: #fff; text-decoration: underline; }
 .tvbo-footer-links { display: flex; flex-wrap: wrap; gap: 0.5rem 1.75rem; margin-bottom: 0.875rem; }
 .tvbo-footer-note { margin: 0; }
+
+/* The colours of a decision on a forum proposal, shared by the forum and the ontology's term pages. */
+:root { --tvbo-accepted: #1e6b3a; --tvbo-declined: #8a3523; }

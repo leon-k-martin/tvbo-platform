@@ -124,6 +124,22 @@
                                     <p class="tvbo-graph-selection" aria-live="polite">Open a box, or expand it with ⊕.</p>
                                 </div>
                             </div>
+                            <div t-if="discussion" id="discussion" role="tabpanel" aria-labelledby="tab-discussion" class="tvbo-card-discussion">
+                                <h2 class="visually-hidden">Discussion</h2>
+                                <p class="tvbo-card-count">Questions and proposals about <t t-out="title"/> in the community forum. Anyone can read them, and posting needs an account. The tvbo maintainers decide on each proposal, and an accepted change ships in the next release of the ontology.</p>
+                                <ul t-if="discussion['topics']" class="tvbo-card-topics">
+                                    <li t-foreach="discussion['topics']" t-as="topic">
+                                        <a t-att-href="topic.website_url" t-out="topic.name"/>
+                                        <span class="tvbo-card-topic-meta"><span t-field="topic.topic_type"/><t t-if="topic.topic_type == 'proposal'"> · <t t-call="tvbo.tvbo_proposal_state" _post="topic"/></t> · <t t-out="topic.child_count"/> <t t-out="'reply' if topic.child_count == 1 else 'replies'"/> · <time t-att-datetime="topic.last_activity_date" t-out="topic.last_activity_date.strftime('%-d %b %Y')"/></span>
+                                    </li>
+                                </ul>
+                                <p t-else="" class="tvbo-card-empty">Nobody has discussed <t t-out="title"/> yet.</p>
+                                <div class="tvbo-card-actions">
+                                    <a class="btn btn-primary" t-att-href="discussion['ask']['change']">Propose a change</a>
+                                    <a t-if="'new' in discussion['ask']" class="btn btn-outline-secondary" t-att-href="discussion['ask']['new']">Propose a narrower term</a>
+                                    <a class="btn btn-outline-secondary" t-att-href="discussion['ask']['question']">Ask a question</a>
+                                </div>
+                            </div>
                         </section>
                     </t>
                 </div>

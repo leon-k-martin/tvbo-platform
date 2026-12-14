@@ -19,21 +19,14 @@
         <field name="name">Publication Reviewer</field>
         <field name="privilege_id" ref="privilege_tvbo_platform"/>
         <field name="implied_ids" eval="[(4, ref('base.group_user'))]"/>
-        <field name="comment">Members can review, approve and reject user submissions
-            to the community (models, experiments and studies).</field>
+        <field name="comment">Members can review, approve and reject user submissions to the community (models, experiments and studies), and decide on proposals for the ontology in the forum.</field>
     </record>
-    <!-- Administrators are reviewers by default: the Settings (Administration)
-         group implies the reviewer group, so every admin — current and future —
-         inherits it automatically, without being added by hand. -->
+    <!-- Administrators are reviewers by default: the Settings (Administration) group implies the reviewer group, so every admin — current and future — inherits it automatically, without being added by hand. -->
     <record id="base.group_system" model="res.groups">
         <field name="implied_ids" eval="[(4, ref('group_tvbo_reviewer'))]"/>
     </record>
 
-    <!-- Access for the platform-only sharing model. Kept in XML (not the
-         generated ir.model.access.csv) so regenerating the schema models does
-         not wipe it. App flows reach this model through sudo controllers (which
-         bypass record rules); the record rules below still scope EVERY
-         non-superuser (internal users included) to their own + shared rows. -->
+    <!-- Access for the platform-only sharing model. Kept in XML (not the generated ir.model.access.csv) so regenerating the schema models does not wipe it. App flows reach this model through sudo controllers (which bypass record rules); the record rules below still scope EVERY non-superuser (internal users included) to their own + shared rows. -->
     <record id="access_tvbo_model_share_user" model="ir.model.access">
         <field name="name">tvbo.model_share user</field>
         <field name="model_id" ref="model_tvbo_model_share"/>
