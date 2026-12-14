@@ -1,26 +1,31 @@
 
+**ForcedPendulum**
 
-## ForcedPendulum
-Driven damped pendulum showing classic routes to chaos (period doubling and
-intermittency) and rich phase locking structure in parameter space.
+Driven damped pendulum showing classic routes to chaos (period doubling and intermittency) and rich phase locking structure in parameter space.
 
-### State Equations
+type: generic; system: continuous; autonomous: False; modes: 1; state variables: 2; parameters: 3.
+
+**State Equations**
+
 $$
-\dot{x} = v
+\begin{aligned}
+\dot{x} &= v \\
+\dot{v} &= - \sin{\left(x \right)} + f \cos{\left(\omega t \right)} - d v
+\end{aligned}
 $$
-$$
-\dot{v} = - \sin{\left(x \right)} + f*\cos{\left(\omega*t \right)} - d*v
-$$
 
-### Parameters
+**State Variables**
 
-| **Parameter** | **Value** | **Unit** | **Description** |
-|---------------|-----------|----------|-----------------|
-| $\omega$ | 2.2 | N/A | Driving angular frequency ω. |
-| $f$ | 27.0 | N/A | Driving amplitude f. |
-| $d$ | 0.2 | N/A | Linear damping coefficient d. |
+| Variable | Initial value | Equation | Flags |
+|:--------|:------------|:---------------------|:--------|
+| $x$ | 0.1 | differential (order 1) | recorded |
+| $v$ | 0.25 | differential (order 1) | recorded |
 
+**Parameters**
 
-
-
+| Parameter | Value | Description |
+|:--------|--------:|:----------------------------|
+| $\omega$ | 2.2 | Driving angular frequency ω. |
+| $f$ | 27 | Driving amplitude f. |
+| $d$ | 0.2 | Linear damping coefficient d. |
 
