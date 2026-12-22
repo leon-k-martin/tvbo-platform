@@ -52,7 +52,8 @@ class TestModelSharing(TransactionCase):
     def test_purge_removes_exclusive_children(self):
         rng = self.env['tvbo.range'].create({'lo': 0.0, 'hi': 1.0})
         param = self.env['tvbo.parameter'].create({'name': 'a', 'value': 1.0, 'domain': rng.id})
-        dyn = self.Dyn.create({'name': 'share_purge', 'parameters': [(6, 0, param.ids)]})
+        channel = self.env['tvbo.coupling_input'].create({'name': 'c_glob'})
+        dyn = self.Dyn.create({'name': 'share_purge', 'parameters': [(6, 0, param.ids)], 'coupling_inputs': [(6, 0, channel.ids)]})
         _, share = (dyn, self.Share.create({'dynamics_id': dyn.id, 'owner_user_id': self.alice.id}))
 
         share.purge_model()
@@ -61,6 +62,13 @@ class TestModelSharing(TransactionCase):
         self.assertFalse(share.exists(), 'share cascaded')
         self.assertFalse(param.exists(), 'exclusive parameter removed')
         self.assertFalse(rng.exists(), 'nested range removed')
+        self.assertFalse(channel.exists(), 'exclusive coupling input removed')
+
+    def test_a_save_from_the_builder_keeps_the_coupling_inputs(self):
+        channel = self.env['tvbo.coupling_input'].create({'name': 'c_glob'})
+        dyn = self.Dyn.create({'name': 'share_resave', 'coupling_inputs': [(6, 0, channel.ids)]})
+        dyn._unlink_saved_children(dyn._saved_model_children())
+        self.assertEqual(dyn.coupling_inputs, channel)
 
     def test_record_rule_read_own_and_shared(self):
         _, a_priv = self._make_model('rr_a_priv', self.alice, 'draft')

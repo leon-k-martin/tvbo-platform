@@ -767,27 +767,17 @@ class Dynamics(models.Model):
     _inherit = 'tvbo.dynamics'
 
     def _saved_model_children(self):
-        """The child records a user-saved model owns exclusively.
-
-        The builder always creates fresh parameter/state-variable/etc. records
-        per save, so these belong to this model alone and are safe to drop.
-        """
+        """The child records a save from the builder replaces, parents before nested: it creates every one afresh, so they belong to this model alone and are safe to drop. It does not write the coupling inputs, so they are not among them."""
         self.ensure_one()
-        params = self.parameters | self.coupling_terms
+        params = self.parameters
         svs = self.state_variables
         dvs = self.derived_variables
-        return {
-            'params': params,
-            'svs': svs,
-            'dvs': dvs,
-            'ranges': params.mapped('domain') | svs.mapped('domain'),
-            'equations': svs.mapped('equation') | dvs.mapped('equation'),
-        }
+        return [params, svs, dvs, params.mapped('domain') | svs.mapped('domain'), svs.mapped('equation') | dvs.mapped('equation')]
 
     def _unlink_saved_children(self, children):
-        """Unlink a previously collected child set (parents before nested)."""
-        for key in ('params', 'svs', 'dvs', 'ranges', 'equations'):
-            for child in children.get(key, self.env['tvbo.dynamics']):
+        """Unlink previously collected children, in the order given."""
+        for records in children:
+            for child in records:
                 try:
                     child.unlink()
                 except Exception:  # noqa: BLE001 - best-effort cleanup
@@ -796,12 +786,6 @@ class Dynamics(models.Model):
     def purge_saved_model(self):
         """Delete this user-saved model together with its exclusive children."""
         for record in self:
-            children = record._saved_model_children()
+            children = [*record._saved_model_children(), record.coupling_inputs]
             record.unlink()
-            # record is gone now; unlink the captured children directly.
-            for key in ('params', 'svs', 'dvs', 'ranges', 'equations'):
-                for child in children.get(key) or []:
-                    try:
-                        child.unlink()
-                    except Exception:  # noqa: BLE001 - best-effort cleanup
-                        pass
+            self._unlink_saved_children(children)
