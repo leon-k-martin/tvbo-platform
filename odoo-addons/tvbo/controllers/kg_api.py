@@ -22,6 +22,7 @@ _logger = logging.getLogger(__name__)
 
 # Singleton ontology API
 _ontology_api = None
+_ontology_lock = threading.RLock()
 
 # database name -> (graph stamp, laid-out public graph) for the front-page cloud
 _cloud_cache = {}
@@ -199,6 +200,16 @@ def _extract_equation_latex(category: str, name: str) -> str | None:
     return None
 
 
+def reads_ontology(method):
+    """Runs *method* while no other request reads the ontology. Owlready keeps one SQLite connection for the whole process, and two threads that step the same statement on it make SQLite refuse one of them."""
+    @functools.wraps(method)
+    def locked(*args, **kwargs):
+        with _ontology_lock:
+            return method(*args, **kwargs)
+    return locked
+
+
+@reads_ontology
 def get_ontology_api():
     """Get DirectOntologyAPI singleton. Fails if unavailable."""
     global _ontology_api
@@ -209,6 +220,7 @@ def get_ontology_api():
 
 
 @functools.cache
+@reads_ontology
 def _ontology_enrichment(entity_type, name):
     """The ``ontology_*`` keys the ontology adds to a record of *entity_type* named *name*. The ontology is loaded once per process, so each answer is computed once instead of one SPARQL search per record and request."""
     enriched = get_ontology_api().enrich_database_item({'name': name}, entity_type)
@@ -904,6 +916,7 @@ class KnowledgeGraphAPI(http.Controller):
     # Ontology concepts
     # ===================
 
+    @reads_ontology
     def _get_ontology_concepts(self, query=''):
         api = get_ontology_api()
         concept_types = ['Model', 'NeuralMassModel', 'Coupling', 'IntegrationMethod',
@@ -1015,6 +1028,7 @@ class KnowledgeGraphAPI(http.Controller):
     # ===================
 
     @http.route('/tvbo/api/kg/ontology/search', type='http', auth='public', methods=['GET'], csrf=False)
+    @reads_ontology
     def ontology_search(self, **kw):
         """Search ontology concepts."""
         query = kw.get('q', '')
@@ -1046,6 +1060,7 @@ class KnowledgeGraphAPI(http.Controller):
         })
 
     @http.route('/tvbo/api/kg/ontology/node/<int:node_id>', type='http', auth='public', methods=['GET'], csrf=False)
+    @reads_ontology
     def ontology_node_detail(self, node_id, **kw):
         """Get ontology node by storid."""
         api = get_ontology_api()
@@ -1058,21 +1073,25 @@ class KnowledgeGraphAPI(http.Controller):
         return json_response(node_data)
 
     @http.route('/tvbo/api/kg/ontology/node/<int:node_id>/children', type='http', auth='public', methods=['GET'], csrf=False)
+    @reads_ontology
     def ontology_node_children(self, node_id, **kw):
         """Get children of ontology node."""
         return json_response(get_ontology_api().get_children(node_id))
 
     @http.route('/tvbo/api/kg/ontology/node/<int:node_id>/parents', type='http', auth='public', methods=['GET'], csrf=False)
+    @reads_ontology
     def ontology_node_parents(self, node_id, **kw):
         """Get parents of ontology node."""
         return json_response(get_ontology_api().get_parents(node_id))
 
     @http.route('/tvbo/api/kg/ontology/graph', type='http', auth='public', methods=['GET'], csrf=False)
+    @reads_ontology
     def ontology_graph(self, **kw):
         """Get ontology class hierarchy."""
         return json_response(get_ontology_api().get_class_hierarchy())
 
     @http.route('/tvbo/api/kg/ontology/by-iri', type='http', auth='public', methods=['GET'], csrf=False)
+    @reads_ontology
     def ontology_by_iri(self, **kw):
         """Get ontology node by IRI."""
         iri = kw.get('iri', '')
@@ -1088,6 +1107,7 @@ class KnowledgeGraphAPI(http.Controller):
         return json_response(node_data)
 
     @http.route('/tvbo/api/kg/ontology/schema-link/<string:schema_class>', type='http', auth='public', methods=['GET'], csrf=False)
+    @reads_ontology
     def ontology_schema_link(self, schema_class, **kw):
         """Get ontology concept linked to schema class."""
         api = get_ontology_api()
@@ -1102,6 +1122,7 @@ class KnowledgeGraphAPI(http.Controller):
         return json_response(node_data)
 
     @http.route('/tvbo/api/kg/ontology/sparql', type='http', auth='public', methods=['GET', 'POST'], csrf=False)
+    @reads_ontology
     def ontology_sparql(self, **kw):
         """Execute SPARQL query."""
         if request.httprequest.method == 'POST':
@@ -1178,6 +1199,7 @@ class KnowledgeGraphAPI(http.Controller):
             nodes = kept + [node for node in nodes if node.get('storid') not in referenced][:max(limit - len(kept), 0)]
         return nodes, hierarchy.get('links', []) + kg_graph.ontology_links(api, nodes)
 
+    @reads_ontology
     def _knowledge_graph(self, db_only=False, limit=0, individuals=True):
         """Ontology terms and database records with the links between them, as ``{nodes, links, stats}``.
 

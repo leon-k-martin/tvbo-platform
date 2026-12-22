@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 """HTTP tests for the knowledge-graph view (controllers/kg_api.py, kg_graph.py): links between records, and the public cloud on the front page."""
+from concurrent.futures import ThreadPoolExecutor
+
 from odoo.tests import tagged
 from odoo.tests.common import HttpCase, TransactionCase, new_test_user
 
 from odoo.addons.tvbo.controllers import kg_graph
-from odoo.addons.tvbo.controllers.kg_api import get_ontology_api
+from odoo.addons.tvbo.controllers.kg_api import KnowledgeGraphAPI, get_ontology_api
 
 
 @tagged('post_install', '-at_install')
@@ -80,6 +82,16 @@ class TestKnowledgeGraph(HttpCase):
         tool = next(i for i, node in enumerate(cloud['nodes']) if node[3] == 'KgTestTool')
         picked = [s if t == tool else t for s, t, taxonomic in cloud['links'] if tool in (s, t) and not taxonomic]
         self.assertTrue(any(cloud['nodes'][i][2] == ontology for i in picked), "a tool's chosen scale is drawn and linked to the tool")
+
+
+class TestOntologyReads(TransactionCase):
+
+    def test_requests_can_read_the_ontology_at_the_same_time(self):
+        """Odoo answers requests on threads, so several visitors opening the knowledge graph at once all get its concepts."""
+        with ThreadPoolExecutor(8) as threads:
+            answers = list(threads.map(lambda _: len(KnowledgeGraphAPI()._get_ontology_concepts()), range(16)))
+        self.assertGreater(answers[0], 0)
+        self.assertEqual(set(answers), {answers[0]})
 
 
 class TestDrawnClasses(TransactionCase):
