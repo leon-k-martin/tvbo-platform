@@ -10,6 +10,7 @@
                     <script src="/tvbo/z/src/js/schema_driven_editor.js?v=1"></script>
 
                     <div class="container-fluid" style="max-width: 1400px; margin: 0 auto; padding: 20px;">
+                        <p t-if="new_editor" class="alert alert-info">A new editor is being prepared to replace this page. <a t-attf-href="/tvbo/ui?{{request.httprequest.query_string.decode()}}">Open this in the new editor</a></p>
                         <div class="header">
                             <h1>Experiment Builder</h1>
                             <div style="display: flex; gap: 10px;">

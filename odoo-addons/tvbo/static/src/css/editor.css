@@ -1,0 +1,3 @@
+/* The editor fills the window below the site's header. */
+#wrap:has(> #editor) { display: flex; flex-direction: column; height: calc(100dvh - var(--editor-top, 5rem)); min-height: 34rem; }
+#editor { flex: 1; min-height: 0; }

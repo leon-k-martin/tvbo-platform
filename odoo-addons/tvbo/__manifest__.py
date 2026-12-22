@@ -25,6 +25,7 @@
         'views/portal_templates.xml',
         'views/portal_dashboard.xml',
         'views/configurator_templates.xml',
+        'views/editor_templates.xml',
         'views/database_views.xml',
         'views/menus.xml',
         'views/publication_review_views.xml',

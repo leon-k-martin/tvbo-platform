@@ -75,36 +75,40 @@ def _load(path):
     return entry
 
 
+def static_response(root, path):
+    """The file at *path* below the folder *root*, compressed where the browser takes it; 404 when there is none. Reads no ``request.env``, which is None on an ``auth="none"`` route."""
+    full = safe_join(root, path)
+    if not full or not os.path.isfile(full):
+        raise NotFound()
+
+    etag, raw, blob = _load(full)
+    headers = [
+        ("Content-Type", mimetypes.guess_type(path)[0] or "application/octet-stream"),
+        ("Cache-Control", _cache_control()),
+        ("ETag", etag),
+        ("Vary", "Accept-Encoding"),
+        ("X-Content-Type-Options", "nosniff"),
+    ]
+    if etag in (request.httprequest.headers.get("If-None-Match") or ""):
+        response = request.make_response("", headers)
+        response.status_code = 304
+        return response
+
+    gzipped = bool(blob) and accepts_gzip()
+    if gzipped:
+        body = blob
+        headers.append(("Content-Encoding", "gzip"))
+    elif raw is not None:
+        body = raw
+    else:  # compressible file, identity requested: the raw bytes are not cached
+        with open(full, "rb") as fh:
+            body = fh.read()
+    headers.append(("Content-Length", str(len(body))))
+    return request.make_response(body, headers)
+
+
 class TvboAssets(http.Controller):
 
-    # auth="none": never touch request.env here, it is None
     @http.route("/tvbo/z/<path:path>", type="http", auth="none", methods=["GET"], csrf=False)
     def compressed(self, path, **kw):
-        full = safe_join(STATIC, path)
-        if not full or not os.path.isfile(full):
-            raise NotFound()
-
-        etag, raw, blob = _load(full)
-        headers = [
-            ("Content-Type", mimetypes.guess_type(path)[0] or "application/octet-stream"),
-            ("Cache-Control", _cache_control()),
-            ("ETag", etag),
-            ("Vary", "Accept-Encoding"),
-            ("X-Content-Type-Options", "nosniff"),
-        ]
-        if etag in (request.httprequest.headers.get("If-None-Match") or ""):
-            response = request.make_response("", headers)
-            response.status_code = 304
-            return response
-
-        gzipped = bool(blob) and accepts_gzip()
-        if gzipped:
-            body = blob
-            headers.append(("Content-Encoding", "gzip"))
-        elif raw is not None:
-            body = raw
-        else:  # compressible file, identity requested: the raw bytes are not cached
-            with open(full, "rb") as fh:
-                body = fh.read()
-        headers.append(("Content-Length", str(len(body))))
-        return request.make_response(body, headers)
+        return static_response(STATIC, path)

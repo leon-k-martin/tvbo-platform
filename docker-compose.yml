@@ -66,6 +66,7 @@ services:
       - ./odoo-addons/tvbo_lab:/mnt/extra-addons/tvbo_lab:ro
       - ./odoo-addons/web_nested_sidebar:/mnt/extra-addons/web_nested_sidebar:ro
       - /Users/leonmartin_bih/tools/tvbo:/tmp/tvbo:ro
+      - /Users/leonmartin_bih/projects/TVB-O/tvbo-ui/tvbo_ui:/usr/local/lib/python3.12/dist-packages/tvbo_ui:ro
       - ./init-odoo.sh:/init-odoo.sh:ro
       - ./scripts/reconcile_schema.py:/opt/tvbo/reconcile_schema.py:ro
       - tvbo-odoo-data:/var/lib/odoo

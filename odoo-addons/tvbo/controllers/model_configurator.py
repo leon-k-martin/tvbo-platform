@@ -5,6 +5,7 @@ import logging
 
 from .assets import json_payload
 from .building_blocks_api import SCHEMA_MODELS, readable_record
+from .ui import available
 
 _logger = logging.getLogger(__name__)
 
@@ -34,7 +35,7 @@ class ModelConfiguratorController(http.Controller):
     @http.route('/tvbo/configurator', type='http', auth='public', website=True)
     def model_configurator(self, **kwargs):
         """Main configurator page - data is loaded via API endpoints"""
-        return request.render('tvbo.model_configurator_template', {})
+        return request.render('tvbo.model_configurator_template', {'new_editor': available()})
 
     # =========================================================================
     # Generic API Endpoints for Configurator Data
