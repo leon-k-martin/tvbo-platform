@@ -8,6 +8,8 @@ from odoo.exceptions import AccessError
 from odoo.tests import tagged
 from odoo.tests.common import HttpCase, new_test_user
 
+from ..models.forum import ontology_term
+
 TERM = 'https://w3id.org/tvbo/Dynamics'
 CHANGE = 'https://github.com/virtual-twin/tvbo/pull/1'
 
@@ -19,6 +21,7 @@ class TestForumProposals(HttpCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.forum = cls.env.ref('tvbo.forum_community')
+        cls.label = ontology_term(TERM)['label']
         cls.member = new_test_user(cls.env, login='proposer', groups='base.group_portal', email='proposer@example.org', karma=100)
         cls.maintainer = new_test_user(cls.env, login='maintainer', groups='base.group_user,tvbo.group_tvbo_reviewer', email='maintainer@example.org', karma=100)
 
@@ -42,7 +45,7 @@ class TestForumProposals(HttpCase):
         ask = unescape(re.search(r'href="([^"]*intent=change[^"]*)"', page)[1])
         form = self._page(ask)
         self.assertIn(f'name="term" value="{TERM}"', form)
-        self.assertIn('value="Dynamics: "', form)
+        self.assertIn(f'value="{self.label}: "', form)
         self.assertRegex(form, r'value="proposal"\s+checked')
         self.assertIn('<strong>Proposed change:</strong>', unescape(form))
 
@@ -53,7 +56,7 @@ class TestForumProposals(HttpCase):
         self._post(f'/forum/{self.forum.id}/new', post_name='A link to elsewhere', content='<p>Not a TVB-O term.</p>', topic_type='proposal', term='https://example.org/Dynamics')
         Post = self.env['forum.post']
         proposal = Post.search([('name', '=', 'Dynamics: name the time unit')])
-        self.assertEqual((proposal.topic_type, proposal.term_iri, proposal.term_label, proposal.proposal_state), ('proposal', TERM, 'Dynamics', 'open'))
+        self.assertEqual((proposal.topic_type, proposal.term_iri, proposal.term_label, proposal.proposal_state), ('proposal', TERM, self.label, 'open'))
         self.assertFalse(Post.search([('name', '=', 'A link to elsewhere')]).term_iri, 'an IRI outside the ontology is not linked')
         page = self._page('/ontology/Dynamics')
         self.assertIn(f'Discussion ({before + 1})', page)
