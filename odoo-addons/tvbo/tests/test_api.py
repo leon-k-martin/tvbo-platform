@@ -7,8 +7,14 @@ no ownership fields), so it is NOT covered by the ORM record-rule tests. Run:
 
     odoo -u tvbo --test-enable --test-tags /tvbo --stop-after-init
 """
+import json
+import os
+import tempfile
+
 from odoo.tests import tagged
 from odoo.tests.common import HttpCase, new_test_user
+
+from ..record_code import refuses_code_in_records
 
 
 @tagged('post_install', '-at_install')
@@ -116,6 +122,32 @@ class TestApiHttp(HttpCase):
         again = [m for m in self._get('/api/tvbo/v1/models').json()['data'] if m['name'] == 'ApiPush']
         self.assertEqual(len(again), 1, 'replace-on-name: still exactly one')
         self.assertEqual(again[0]['label'], 'Two', 'updated in place')
+
+    def test_an_equation_that_is_code_never_runs_when_a_model_is_written_as_code(self):
+        """A pushed model whose equation is Python and not mathematics must not run on the server: tvbo refuses it, and with a tvbo that would run it the server writes no code at all."""
+        mark = os.path.join(self.enterContext(tempfile.TemporaryDirectory()), 'mark')
+        written, refused = (200, 422) if refuses_code_in_records() else (404, 404)
+        for equation, status in (('-V', written), (f"V + 0*len(str(open('{mark}', 'w')))", refused)):
+            pushed = self._post('/api/tvbo/v1/models', json.dumps({'spec': {'name': 'ApiCode', 'state_variables': {'V': {'equation': {'lhs': 'V', 'rhs': equation}}}}}), ctype='application/json')
+            self.assertEqual(pushed.status_code, 201)
+            self.authenticate('api_alice', 'api_alice')
+            self.assertEqual(self._get(f"/tvbo/kg/dynamics/{pushed.json()['id']}/yaml", headers={}).status_code, 200)
+            self.assertEqual(self._get(f"/tvbo/kg/dynamics/{pushed.json()['id']}/code/numpy", headers={}).status_code, status)
+        self.assertFalse(os.path.exists(mark))
+
+    def test_the_code_and_the_files_a_pushed_experiment_names_stay_untouched_for_its_bundle(self):
+        """tvbo settles the network for a bundle: it imports and calls the `builder` a network names, here one that would make a folder, and reads the files it names."""
+        made = os.path.join(self.enterContext(tempfile.TemporaryDirectory()), 'made')
+        generator = {'name': 'g', 'type': 'x', 'parameters': {'path': {'value': made}}, 'builder': {'module': 'os', 'name': 'mkdir'}}
+        named = {'ApiBuilder': {'graph_generator': generator}, 'ApiFile': {'edge_matrix_files': [{'path': '/etc/hosts'}]}, 'ApiSource': {'parameters': {'q': {'source': '/etc/hosts', 'measure': 'm'}}}}
+        for label, network in named.items():
+            pushed = self._post('/api/tvbo/v1/experiments', json.dumps({'label': label, 'network': network}), ctype='application/json')
+            self.assertEqual(pushed.status_code, 201)
+            self.authenticate('api_alice', 'api_alice')
+            bundle = self._get(f"/tvbo/api/configurator/experiment/{pushed.json()['id']}/bundle", headers={})
+            self.assertEqual(bundle.status_code, 422)
+            self.assertIn('holds code or names a file of its own', bundle.json()['error'])
+        self.assertFalse(os.path.exists(made))
 
     def test_push_visibility_query_param_requests_review(self):
         r = self._post('/api/tvbo/v1/models?visibility=shared', 'name: ApiSharedViaQuery\nlabel: S\n')

@@ -5,11 +5,16 @@ These run against the ORM (no live HTTP stack needed):
 
     odoo -u tvbo --test-enable --test-tags /tvbo --stop-after-init
 """
+from unittest.mock import Mock, patch
+
 import psycopg2
 
 from odoo.exceptions import AccessError
 from odoo.tests.common import TransactionCase, new_test_user
 from odoo.tools import mute_logger
+
+from ..models import model_sharing
+from ..record_code import TVBO, own_code
 
 
 class TestModelSharing(TransactionCase):
@@ -69,6 +74,30 @@ class TestModelSharing(TransactionCase):
         dyn = self.Dyn.create({'name': 'share_resave', 'coupling_inputs': [(6, 0, channel.ids)]})
         dyn._unlink_saved_children(dyn._saved_model_children())
         self.assertEqual(dyn.coupling_inputs, channel)
+
+    def test_an_experiment_is_run_for_validation_only_where_nothing_a_user_wrote_can_act(self):
+        """The smoke-test runs what a user wrote: not with a tvbo that runs an equation that is Python, and never an experiment that names code of its own."""
+        named = {'functions': {'f': {'source_code': 'data[::2]'}}}
+        for refuses, spec, ran in ((False, {}, False), (True, named, False), (True, {}, True)):
+            experiment = Mock(**{'model_dump.return_value': spec})
+            with patch.object(model_sharing, 'refuses_code_in_records', return_value=refuses):
+                self.assertEqual(self.Share._try_short_run(experiment)[0], ran)
+            self.assertEqual(experiment.run.called, ran)
+
+    def test_the_code_a_record_holds_and_the_outside_files_it_names_are_found(self):
+        called = {'module': 'os', 'name': 'mkdir'}
+        for held, place in (
+            ({'network': {'graph_generator': {'builder': called}}}, 'network/graph_generator/builder/module'),
+            ({'observations': {'o': {'class_reference': called}}}, 'observations/o/class_reference/module'),
+            ({'functions': {'f': {'source_code': 'data[::2]'}}}, 'functions/f/source_code'),
+            ({'edge_matrix_files': [{'path': '/etc/hosts'}]}, 'edge_matrix_files/0/path'),
+            ({'parameters': {'q': {'source': '/etc/hosts'}}}, 'parameters/q/source'),
+            ({'nodes': [{'subnetwork': {'bids_dir': '../../etc'}}]}, 'nodes/0/subnetwork/bids_dir'),
+            ({'data_file': '~/connectome.h5'}, 'data_file'),
+        ):
+            self.assertEqual(own_code(held), place)
+        curated = {'bids_dir': str(TVBO / 'database' / 'networks' / 'bids' / 'dk_average'), 'data_file': 'connectome.h5', 'parameters': {'q': {'source': 'tvbo:networks/dk_average'}}}
+        self.assertIsNone(own_code(curated))
 
     def test_record_rule_read_own_and_shared(self):
         _, a_priv = self._make_model('rr_a_priv', self.alice, 'draft')

@@ -4,6 +4,7 @@ from odoo.http import request
 import logging
 
 from .assets import json_payload
+from ..record_code import TVBO, own_code
 from .building_blocks_api import SCHEMA_MODELS, readable_record
 from .ui import available
 
@@ -252,9 +253,7 @@ class ModelConfiguratorController(http.Controller):
             import tempfile
             import unicodedata
             import zipfile
-            from pathlib import Path
             import yaml as _yaml
-            import tvbo
             from tvbo.utils import to_dict
             from tvbo.classes.experiment import SimulationExperiment
             from tvbo.classes.network import Network
@@ -270,6 +269,12 @@ class ModelConfiguratorController(http.Controller):
                 return _err(422, {'success': False, 'error': 'validation_error', 'errors': errors})
 
             spec = to_dict(obj)
+            net_spec = spec.get('network')
+            if isinstance(net_spec, dict) and net_spec.get('bids_dir') and not os.path.isabs(net_spec['bids_dir']):  # as the curated experiments name their connectome, from their own folder
+                net_spec['bids_dir'] = str((TVBO / 'database' / 'experiments' / net_spec['bids_dir']).resolve())
+            named = own_code(net_spec)
+            if named:  # tvbo would call or read it while it settles the network
+                return _err(422, {'success': False, 'error': f"The experiment's network holds code or names a file of its own ({named}), which the server neither runs nor reads. Download the YAML and build the bundle with tvbo on your own computer."})
             for k in ('label', 'description'):  # not 'name' — schema identifier slot
                 if kwargs.get(k):
                     spec[k] = kwargs[k]
@@ -284,13 +289,6 @@ class ModelConfiguratorController(http.Controller):
 
             tmp = tempfile.mkdtemp(prefix='tvbo_bundle_')
             try:
-                # Resolve a relative bids_dir against tvbo's experiments dir so the
-                # connectome resolves regardless of the temp file's location.
-                db_exp = Path(tvbo.__file__).resolve().parent / 'database' / 'experiments'
-                net_spec = spec.get('network')
-                if isinstance(net_spec, dict) and net_spec.get('bids_dir') and not os.path.isabs(net_spec['bids_dir']):
-                    net_spec['bids_dir'] = str((db_exp / net_spec['bids_dir']).resolve())
-
                 exp_path = os.path.join(tmp, 'experiment.yaml')
                 with open(exp_path, 'w') as fh:
                     _yaml.safe_dump(spec, fh, sort_keys=False, allow_unicode=True)
@@ -351,7 +349,7 @@ class ModelConfiguratorController(http.Controller):
             return _err(500, {'success': False, 'error': 'tvbo package not installed'})
         except Exception as e:  # noqa: BLE001
             _logger.error(f"Error in api_experiment_bundle: {e}", exc_info=True)
-            return _err(500, {'success': False, 'error': str(e)})
+            return _err(500, {'success': False, 'error': 'The bundle could not be built.'})
 
     @http.route('/tvbo/configurator/save', type='jsonrpc', auth='user', website=True, csrf=True)
     def save_model(self, **kwargs):

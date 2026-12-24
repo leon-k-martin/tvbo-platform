@@ -40,6 +40,8 @@ import logging
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
 
+from ..record_code import own_code, refuses_code_in_records
+
 _logger = logging.getLogger(__name__)
 
 # Publication lifecycle. ``published`` is the only public state.
@@ -508,6 +510,11 @@ class ModelShare(models.Model):
         run = getattr(obj, 'run', None)
         if not callable(run):
             return False, 'This tvbo build exposes no run() entrypoint; skipped.'
+        if not refuses_code_in_records():
+            return False, 'The installed tvbo would run text of the experiment as code; run manually.'
+        named = own_code(obj.model_dump(exclude_none=True))
+        if named:
+            return False, 'The experiment holds code or names a file of its own (%s), which the server does not run; run manually.' % named
         # A tiny run: short simulation length where the API allows it.
         try:
             result = run(simulation_length=1.0)

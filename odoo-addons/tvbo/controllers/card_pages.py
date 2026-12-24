@@ -11,6 +11,7 @@ from odoo.http import request
 from rdflib.namespace import OWL, SKOS
 
 from ..models import ingest
+from ..record_code import refuses_code_in_records
 from .assets import json_payload
 from .building_blocks_api import readable_record, validate_experiment, validate_instance
 from .kg_api import _KG_ENTITY_CONFIG, _KG_TYPE_BY_MODEL, KnowledgeGraphAPI
@@ -22,6 +23,11 @@ CODE_TYPES = ("dynamics",)
 """The knowledge-graph types whose records tvbo can write as code."""
 KINDS_WITH_NARROWER = (str(OWL.Class), str(SKOS.Concept))
 """The types of term under which a narrower term can be proposed."""
+
+
+def code_formats(entity_type):
+    """The :data:`CODE_FORMATS` offered for a record of *entity_type*: none for a type tvbo writes no code for, and none with a tvbo that would run the record's text (:func:`refuses_code_in_records`)."""
+    return CODE_FORMATS if entity_type in CODE_TYPES and refuses_code_in_records() else {}
 
 
 def record_item(entity_type, record_id):
@@ -89,7 +95,7 @@ def values(title, iri, view=None, references=(), item=None, referenced_by=None, 
         "graphs": graphs,
         "discussion": discussion,
         "graphs_json": {key: json.dumps(drawing) for key, drawing in (graphs or {}).items()},
-        "code_formats": [(code_format, label, suffix) for code_format, (label, suffix) in CODE_FORMATS.items()] if item and item["type"] in CODE_TYPES else [],
+        "code_formats": [(code_format, label, suffix) for code_format, (label, suffix) in code_formats(item and item["type"]).items()],
     }
 
 
@@ -124,8 +130,8 @@ class CardPages(http.Controller):
 
     @http.route("/tvbo/kg/<string:entity_type>/<int:record_id>/code/<string:code_format>", type="http", auth="public", methods=["GET"])
     def card_code(self, entity_type, record_id, code_format, **kw):
-        """One model as the code tvbo writes for it in *code_format* (:data:`CODE_FORMATS`); 404 for another type or format or a record the user may not see, 422 for a model the schema or the format refuses."""
-        if entity_type not in CODE_TYPES or code_format not in CODE_FORMATS:
+        """One model as the code tvbo writes for it in *code_format*; 404 for a format not offered for the type (:func:`code_formats`) or a record the user may not see, 422 for a model the schema or the format refuses."""
+        if code_format not in code_formats(entity_type):
             return request.not_found()
         model_name = _KG_ENTITY_CONFIG[entity_type]["model"]
         record = readable_record(model_name, record_id)
