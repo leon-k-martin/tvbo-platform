@@ -12,14 +12,13 @@ from Python.
     GET  /api/tvbo/v1/experiments/<id>       one experiment (?format=yaml|json)
     POST /api/tvbo/v1/experiments            push an experiment
 
-Access mirrors the portal: ground-truth records (no share row) are public;
-user-saved records are visible to their owner and, when shared, to everyone.
-Enforced here in the controller (the schema entities stay field-free).
+Access mirrors the portal: curated records are public; a saved record and the records made for it are visible to its owner, to those it is shared with and, once published, to everyone. Enforced here in the controller, since the schema entities carry no platform fields.
 """
 import json
 import logging
 
 from .assets import json_payload
+from .building_blocks_api import readable_record, visible_records
 
 from odoo import http
 from odoo.http import request
@@ -58,14 +57,6 @@ class TVBOApi(http.Controller):
     def _shares(self):
         return request.env['tvbo.model_share'].sudo()
 
-    def _can_read(self, field, rec_id, user):
-        """True if the record is public (no share), published, owned by the user,
-        or peer-to-peer shared with them."""
-        share = self._shares().search([(field, '=', rec_id)], limit=1)
-        if not share:
-            return True  # ground-truth / public
-        return share.is_accessible_to(user)
-
     # ------------------------------------------------------------------ #
     # Models
     # ------------------------------------------------------------------ #
@@ -77,11 +68,7 @@ class TVBOApi(http.Controller):
             return self._unauthorized()
         if request.httprequest.method == 'POST':
             return self._push('Dynamics', 'tvbo.dynamics', 'dynamics_id', user)
-        shares = self._shares().search(
-            ['&', ('dynamics_id', '!=', False),
-             '|', '|', ('owner_user_id', '=', user.id),
-             ('publication_state', '=', 'published'),
-             ('shared_user_ids', 'in', user.id)])
+        shares = self._shares().search([('dynamics_id', '!=', False), *self._shares().seen_by(user)])
         items = [{
             'id': s.dynamics_id.id,
             'name': s.dynamics_id.name,
@@ -101,7 +88,7 @@ class TVBOApi(http.Controller):
         user = _auth_user()
         if not user:
             return self._unauthorized()
-        if not self._can_read('dynamics_id', model_id, user):
+        if not readable_record('tvbo.dynamics', model_id, user):
             return self._resp({'error': 'not_found'}, status=404)
         from .building_blocks_api import validate_instance
         obj, errors = validate_instance('Dynamics', model_id)
@@ -121,12 +108,7 @@ class TVBOApi(http.Controller):
         if request.httprequest.method == 'POST':
             return self._push('SimulationExperiment', 'tvbo.simulation_experiment',
                               'experiment_id', user)
-        # Experiments the caller may not see (not published, not theirs, not
-        # shared with them) are excluded; everything else (public ground-truth,
-        # own, shared-with-me, published) is listed.
-        hidden = self._shares().hidden_target_ids('experiment_id', user)
-        exps = request.env['tvbo.simulation_experiment'].sudo().search(
-            [('id', 'not in', hidden)] if hidden else [])
+        exps = visible_records('tvbo.simulation_experiment', user=user)
         # Experiments are identified by ``label`` (the model has no ``name`` field).
         items = [{
             'id': e.id, 'label': e.label, 'description': e.description,
@@ -139,7 +121,7 @@ class TVBOApi(http.Controller):
         user = _auth_user()
         if not user:
             return self._unauthorized()
-        if not self._can_read('experiment_id', experiment_id, user):
+        if not readable_record('tvbo.simulation_experiment', experiment_id, user):
             return self._resp({'error': 'not_found'}, status=404)
         from .building_blocks_api import validate_experiment
         obj, errors = validate_experiment(experiment_id)
@@ -161,7 +143,7 @@ class TVBOApi(http.Controller):
     # ------------------------------------------------------------------ #
     def _push(self, class_name, model_name, share_field, user):
         from ..models import pydantic_loader
-        from ..models.ingest import _create_record
+        from ..models.ingest import MADE, _create_record
 
         raw = request.httprequest.get_data(as_text=True) or ''
         ctype = request.httprequest.content_type or ''
@@ -195,31 +177,23 @@ class TVBOApi(http.Controller):
         data = obj.model_dump(mode='python', by_alias=True, exclude_none=True)
         name = data.get('name') or data.get('label')
 
-        # Replace-on-name: find the user's existing same-name element(s) of this
-        # kind. Compare on each target's own ``_rec_name`` (``name`` for models,
-        # ``label`` for experiments). IMPORTANT: resolve these BEFORE creating the
-        # new record and only purge them AFTER the create succeeds — otherwise a
-        # failing create (e.g. a missing required field) would delete the user's
-        # existing record with no replacement.
         owned = self._shares().search(
             [(share_field, '!=', False), ('owner_user_id', '=', user.id)])
         stale = owned.filtered(
             lambda s: name and s.target[s.target._rec_name] == name)
 
-        # Atomic replace: create the new record + its share row and drop the prior
-        # same-name one inside a single savepoint. Any failure rolls back ALL of
-        # it, so a bad push never leaves orphaned child records, never purges the
-        # user's existing record without a replacement, and never leaves the new
-        # record share-less (which _can_read would treat as public).
+        # One savepoint for the purge of the user's element of that name, the new record and its share: a push that fails keeps the old element, and leaves neither parts without an element nor an element without an owner, which would be public.
         try:
             with request.env.cr.savepoint():
-                rec_id = _create_record(request.env, model_name, data, {})
+                stale.purge_model()
+                made = {MADE: []}
+                rec_id = _create_record(request.env(user=user.id), model_name, data, made)  # as the key's user, so a name in it links what that user may link
                 if not rec_id:
                     raise ValueError('record could not be created')
-                stale.purge_model()
                 share = self._shares().create({
                     share_field: rec_id, 'owner_user_id': user.id,
                     'publication_state': 'draft'})
+                share.hold(made[MADE])
                 # Peer-to-peer share with named collaborators (instant, no review).
                 collaborators = self._shares().env['res.users']
                 for term in [t.strip() for t in share_with.split(',') if t.strip()]:

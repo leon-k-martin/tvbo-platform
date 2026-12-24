@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 import psycopg2
 
 from odoo.exceptions import AccessError, ValidationError
+from odoo.service.model import call_kw
 from odoo.tests.common import TransactionCase, new_test_user
 from odoo.tools import mute_logger
 
@@ -60,7 +61,8 @@ class TestModelSharing(TransactionCase):
         param = self.env['tvbo.parameter'].create({'name': 'a', 'value': 1.0, 'domain': rng.id})
         channel = self.env['tvbo.coupling_input'].create({'name': 'c_glob'})
         dyn = self.Dyn.create({'name': 'share_purge', 'parameters': [(6, 0, param.ids)], 'coupling_inputs': [(6, 0, channel.ids)]})
-        _, share = (dyn, self.Share.create({'dynamics_id': dyn.id, 'owner_user_id': self.alice.id}))
+        share = self.Share.create({'dynamics_id': dyn.id, 'owner_user_id': self.alice.id})
+        self.Share.hold_saved_models()
 
         share.purge_model()
 
@@ -73,7 +75,7 @@ class TestModelSharing(TransactionCase):
     def test_a_save_from_the_builder_keeps_the_coupling_inputs(self):
         channel = self.env['tvbo.coupling_input'].create({'name': 'c_glob'})
         dyn = self.Dyn.create({'name': 'share_resave', 'coupling_inputs': [(6, 0, channel.ids)]})
-        dyn._unlink_saved_children(dyn._saved_model_children())
+        model_sharing.delete_each(dyn._saved_model_children())
         self.assertEqual(dyn.coupling_inputs, channel)
 
     def test_an_experiment_is_run_for_validation_only_where_nothing_a_user_wrote_can_act(self):
@@ -130,6 +132,25 @@ class TestModelSharing(TransactionCase):
         share.validation_report = json.dumps({'passed': False, 'checks': [{'id': 'schema', 'label': 'Schema', 'ok': False, 'detail': '<img src=x onerror=alert(1)>'}]})
         self.assertIn('&lt;img src=x onerror=alert(1)&gt;', share.validation_html)
         self.assertNotIn('<img', share.validation_html)
+
+    def test_the_parts_of_a_model_saved_before_parts_were_recorded_are_recorded(self):
+        parameter = self.env['tvbo.parameter'].create({'name': 'saved_before'})
+        model, share = self._make_model('saved_before_parts', self.alice)
+        model.parameters = parameter
+        self.assertTrue(parameter.filtered_domain(self.Share.visibility_domain('tvbo.parameter', self.bob)))
+        self.Share.hold_saved_models()
+        self.assertFalse(parameter.filtered_domain(self.Share.visibility_domain('tvbo.parameter', self.bob)))
+        self.assertIn(parameter.id, self.Share.saved_ids('tvbo.parameter'), 'a part is a saved record, not a curated one')
+        self.Share.hold_saved_models()
+        self.assertEqual(len(share.part_ids), 1, 'recorded once')
+
+    def test_what_records_parts_or_tells_what_is_hidden_is_not_called_remotely(self):
+        _, share = self._make_model('remote', self.alice)
+        for method, args in (('hold', [share.ids, []]), ('purge_model', [share.ids]), ('visibility_domain', ['tvbo.dynamics']), ('saved_ids', ['tvbo.dynamics'])):
+            with self.assertRaises(AccessError, msg=method):
+                call_kw(self.Share.with_user(self.alice), method, args, {})
+        with self.assertRaises(AccessError):
+            share.with_user(self.alice).part_ids
 
     def test_record_rule_read_own_and_shared(self):
         _, a_priv = self._make_model('rr_a_priv', self.alice, 'draft')

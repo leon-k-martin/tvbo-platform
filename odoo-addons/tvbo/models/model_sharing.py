@@ -91,6 +91,7 @@ class ModelShare(models.Model):
         'tvbo.study', string='Study', ondelete='cascade', index=True,
         help='The saved study this record describes.')
 
+    part_ids = fields.One2many('tvbo.share_part', 'share_id', groups='base.group_system')
     owner_user_id = fields.Many2one(
         'res.users', string='Owner', required=True, ondelete='cascade', index=True,
         default=lambda self: self.env.user.id,
@@ -264,49 +265,49 @@ class ModelShare(models.Model):
     # ------------------------------------------------------------------ #
     # Access resolution — the single rule every read path should use.
     # ------------------------------------------------------------------ #
-    def is_accessible_to(self, user):
-        """True if ``user`` may view/load this element.
-
-        Access is the union of the two sharing mechanisms:
-          * the owner, always;
-          * a named collaborator (peer-to-peer share);
-          * everyone, once the element is published (public).
-        """
+    @api.private
+    def hold(self, made):
+        """Record *made*, recordsets, as the parts of this element: the records a save or a push made for it, which are listed and opened where the element is and deleted with it."""
         self.ensure_one()
-        if self.publication_state == 'published':
-            return True
-        if user and self.owner_user_id.id == user.id:
-            return True
-        return bool(user) and user.id in self.shared_user_ids.ids
+        self.env['tvbo.share_part'].sudo().create([{'share_id': self.id, 'res_model': record._name, 'res_id': record.id} for records in made for record in records if record != self.target])
 
     @api.model
-    def hidden_target_ids(self, share_field, user):
-        """IDs of ``share_field`` targets this ``user`` must NOT see.
-
-        A saved element is hidden when it is neither published, owned by the
-        user, nor shared with them. Ground-truth records (no share row) are never
-        hidden. Used to build a negative domain for list/graph queries.
-        """
-        uid = user.id if user else False
-        # NOT published AND NOT (owned by me OR shared with me).
-        domain = [(share_field, '!=', False), ('publication_state', '!=', 'published')]
-        if uid:
-            domain += ['!', '|', ('owner_user_id', '=', uid), ('shared_user_ids', 'in', uid)]
-        shares = self.sudo().search(domain)
-        return [s[share_field].id for s in shares if s[share_field]]
+    @api.private
+    def hold_saved_models(self):
+        """Record the parts of the models saved before parts were recorded: their parameters, variables, ranges, equations and coupling inputs. What else a push before then made (an experiment's model and network, a model's functions) stays public, also after it is pushed again."""
+        for share in self.sudo().search([('dynamics_id', '!=', False), ('part_ids', '=', False)]):
+            share.hold([*share.dynamics_id._saved_model_children(), share.dynamics_id.coupling_inputs])
 
     @api.model
-    def visibility_domain(self, model_name):
-        """Domain on ``model_name`` that hides the saved elements the current user may not see; empty for models that are never shared."""
+    @api.private
+    def seen_by(self, user):
+        """Domain on the saved elements *user* may see: the published ones, their own and those shared with them."""
+        return ['|', '|', ('publication_state', '=', 'published'), ('owner_user_id', '=', user.id), ('shared_user_ids', 'in', user.id)]
+
+    def _record_ids(self, model_name):
+        """IDs of the ``model_name`` records these saved elements are made of: the elements themselves and their parts (:meth:`hold`)."""
         share_field = _share_field(model_name)
-        hidden = self.hidden_target_ids(share_field, self.env.user) if share_field else []
-        return [('id', 'not in', hidden)] if hidden else []
+        parts = self.env['tvbo.share_part'].sudo().search([('share_id', 'in', self.ids), ('res_model', '=', model_name)])
+        return (self[share_field].ids if share_field else []) + parts.mapped('res_id')
 
     @api.model
+    @api.private
+    def visibility_domain(self, model_name, user=None):
+        """Domain on ``model_name`` that hides what *user*, by default the current one, may not see: the saved elements outside :meth:`seen_by`, and their parts."""
+        return [('id', 'not in', self.sudo().search(['!', *self.seen_by(user or self.env.user)])._record_ids(model_name))]
+
+    @api.model
+    @api.private
+    def linkable_domain(self, model_name):
+        """Domain on ``model_name`` for the records a name in the current user's record may link: what they may see, without the parts of any element, which belong to that element alone."""
+        parts = self.env['tvbo.share_part'].sudo().search([('res_model', '=', model_name)])
+        return self.visibility_domain(model_name) + [('id', 'not in', parts.mapped('res_id'))]
+
+    @api.model
+    @api.private
     def saved_ids(self, model_name):
-        """IDs of the ``model_name`` records someone saved, whoever may see them; empty for models that are never shared."""
-        share_field = _share_field(model_name)
-        return set(self.sudo().search([(share_field, '!=', False)])[share_field].ids) if share_field else set()
+        """IDs of the ``model_name`` records someone saved, as an element or as a part of one, whoever may see them."""
+        return set(self.sudo().search([])._record_ids(model_name))
 
     # ---- p2p sharing mutations (owner-driven, instant, no review) ---------
     def share_with_users(self, users):
@@ -737,18 +738,43 @@ class ModelShare(models.Model):
     # ------------------------------------------------------------------ #
     # Deletion
     # ------------------------------------------------------------------ #
+    @api.private
     def purge_model(self):
-        """Delete the linked element (and a model's exclusive children).
-
-        Removing the target cascades to this share row (ondelete='cascade').
-        """
+        """Delete the linked element with its parts (:meth:`hold`). Removing the target cascades to this share row and its part rows."""
         for share in self:
-            if share.dynamics_id:
-                share.dynamics_id.purge_saved_model()
-            elif share.experiment_id:
-                share.experiment_id.unlink()
-            elif share.study_id:
-                share.study_id.unlink()
+            parts = share.part_ids.records()
+            share.target.unlink()
+            delete_each(parts)
+
+
+def delete_each(recordsets):
+    """Delete each of *recordsets* that still exists, one failing without stopping the others or the transaction."""
+    for records in recordsets:
+        try:
+            with records.env.cr.savepoint():
+                records.exists().unlink()
+        except Exception:  # noqa: BLE001 - a record the database refuses to delete stays
+            pass
+
+
+class SharePart(models.Model):
+    _name = 'tvbo.share_part'
+    _description = "A record made for a saved element, which is seen where that element is"
+
+    share_id = fields.Many2one('tvbo.model_share', required=True, ondelete='cascade', index=True)
+    res_model = fields.Char(required=True, index=True)
+    res_id = fields.Integer(required=True)
+
+    @api.private
+    def records(self):
+        """The records these rows name, one recordset per model the registry still has."""
+        return [self.env[model].sudo().browse(rows.mapped('res_id')) for model, rows in self.grouped('res_model').items() if model in self.env]
+
+    @api.private
+    def gone(self):
+        """Those of these rows whose record no longer exists."""
+        existing = {(records._name, rec_id) for records in self.records() for rec_id in records.exists().ids}
+        return self.filtered(lambda part: (part.res_model, part.res_id) not in existing)
 
 
 class PublicationReview(models.Model):
@@ -775,10 +801,7 @@ class PublicationReview(models.Model):
 
 
 class Dynamics(models.Model):
-    # Method-only overlay: NO fields are added to the schema entity (so nothing
-    # leaks into the schema-validated serialization). These helpers tidy up the
-    # parameter/state-variable/equation/range records a user-saved model creates
-    # for itself, which would otherwise be orphaned on update or delete.
+    """Methods only: a field added to the schema entity would show up in the record's YAML."""
     _inherit = 'tvbo.dynamics'
 
     def _saved_model_children(self):
@@ -789,18 +812,3 @@ class Dynamics(models.Model):
         dvs = self.derived_variables
         return [params, svs, dvs, params.mapped('domain') | svs.mapped('domain'), svs.mapped('equation') | dvs.mapped('equation')]
 
-    def _unlink_saved_children(self, children):
-        """Unlink previously collected children, in the order given."""
-        for records in children:
-            for child in records:
-                try:
-                    child.unlink()
-                except Exception:  # noqa: BLE001 - best-effort cleanup
-                    pass
-
-    def purge_saved_model(self):
-        """Delete this user-saved model together with its exclusive children."""
-        for record in self:
-            children = [*record._saved_model_children(), record.coupling_inputs]
-            record.unlink()
-            self._unlink_saved_children(children)

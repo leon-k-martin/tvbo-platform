@@ -56,9 +56,14 @@ def _class_to_odoo_model(class_name):
     return model_name if model_name in SCHEMA_MODELS else None
 
 
-def readable_record(model_name, rec_id):
-    """Record ``rec_id`` of ``model_name`` under sudo; empty when it is missing or a saved element the caller may not see."""
-    return request.env[model_name].sudo().search([('id', '=', rec_id)] + request.env['tvbo.model_share'].visibility_domain(model_name))
+def visible_records(model_name, domain=(), user=None, **search):
+    """The records of ``model_name`` matching *domain* that *user*, by default the current one, may see (:meth:`ModelShare.visibility_domain`), read under sudo. Further arguments go to ``search``."""
+    return request.env[model_name].sudo().search([*domain, *request.env['tvbo.model_share'].visibility_domain(model_name, user)], **search)
+
+
+def readable_record(model_name, rec_id, user=None):
+    """Record ``rec_id`` of ``model_name`` as :func:`visible_records` gives it: empty when it is missing or hidden from *user*."""
+    return visible_records(model_name, [('id', '=', rec_id)], user)
 
 
 # ---------------------------------------------------------------------------
@@ -457,7 +462,7 @@ class BuildingBlocksController(http.Controller):
                 lim = int(limit)
             except ValueError:
                 lim = 200
-            records = request.env[model_name].sudo().search(domain + request.env['tvbo.model_share'].visibility_domain(model_name), limit=lim)
+            records = visible_records(model_name, domain, limit=lim)
             return _json({
                 'success': True,
                 'class': class_name,

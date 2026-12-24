@@ -3,6 +3,8 @@ import json
 from odoo import http
 from odoo.http import request
 
+from .building_blocks_api import readable_record, visible_records
+
 
 class TVBOWebsite(http.Controller):
 
@@ -24,7 +26,7 @@ class TVBOWebsite(http.Controller):
         Non-public user-saved models are excluded so they never leak into the
         public gallery — their owner finds them under /my/models instead.
         """
-        models = request.env['tvbo.dynamics'].sudo().search(request.env['tvbo.model_share'].visibility_domain('tvbo.dynamics'))
+        models = visible_records('tvbo.dynamics')
         return request.render('tvbo.tvbo_models_list', {
             'models': models,
         })
@@ -33,33 +35,28 @@ class TVBOWebsite(http.Controller):
     def model_detail(self, model_id, **kw):
         """Show detailed neural model information.
 
-        A user's private model is viewable only by its owner; ground-truth and
-        shared models are public.
+        A saved model that is not published is shown to its owner and to those it is shared with.
         """
-        model = request.env['tvbo.dynamics'].sudo().browse(model_id)
-        if not model.exists():
-            return request.not_found()
-        share = request.env['tvbo.model_share'].sudo().search(
-            [('dynamics_id', '=', model_id)], limit=1)
-        if share and not share.is_accessible_to(request.env.user):
+        model = readable_record('tvbo.dynamics', model_id)
+        if not model:
             return request.not_found()
         return request.render('tvbo.tvbo_model_detail', {
             'model': model,
-            'share': share,
+            'share': request.env['tvbo.model_share'].sudo().search([('dynamics_id', '=', model.id)]),
         })
 
     @http.route('/tvbo/integrators', type='http', auth='public', website=True)
     def integrators(self, **kw):
-        """List all integrators."""
-        integrators = request.env['tvbo.integrator'].sudo().search([])
+        """List the integrators the visitor may see."""
+        integrators = visible_records('tvbo.integrator')
         return request.render('tvbo.tvbo_integrators_list', {
             'integrators': integrators,
         })
 
     @http.route('/tvbo/networks', type='http', auth='public', website=True)
     def networks(self, **kw):
-        """List all connectivity networks."""
-        networks = request.env['tvbo.network'].sudo().search([])
+        """List the connectivity networks the visitor may see."""
+        networks = visible_records('tvbo.network')
         return request.render('tvbo.tvbo_networks_list', {
             'networks': networks,
         })
@@ -67,7 +64,7 @@ class TVBOWebsite(http.Controller):
     @http.route('/tvbo/studies', type='http', auth='public', website=True)
     def studies(self, **kw):
         """List the experiments the visitor may see: the curated and the published ones, and their own."""
-        studies = request.env['tvbo.simulation_experiment'].sudo().search(request.env['tvbo.model_share'].visibility_domain('tvbo.simulation_experiment'))
+        studies = visible_records('tvbo.simulation_experiment')
         return request.render('tvbo.tvbo_studies_list', {
             'studies': studies,
         })

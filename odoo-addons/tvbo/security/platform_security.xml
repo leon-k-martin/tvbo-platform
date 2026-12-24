@@ -47,6 +47,17 @@
         <field name="perm_unlink" eval="0"/>
     </record>
 
+    <!-- Which records were made for a saved element is kept by the platform and read by nobody else. -->
+    <record id="access_tvbo_share_part_system" model="ir.model.access">
+        <field name="name">tvbo.share_part system</field>
+        <field name="model_id" ref="model_tvbo_share_part"/>
+        <field name="group_id" ref="base.group_system"/>
+        <field name="perm_read" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
+        <field name="perm_unlink" eval="0"/>
+    </record>
+
     <!-- Record rules for the sharing data itself: portal users and staff read their own rows and the shared ones, and staff modify only their own. Whether a private model is visible is decided in the controllers, since tvbo.dynamics carries no platform fields. -->
     <record id="rule_model_share_read" model="ir.rule">
         <field name="name">model_share: read own and shared</field>

@@ -189,6 +189,78 @@ class TestApiHttp(HttpCase):
             share.invalidate_recordset()
             self.assertEqual(share.publication_state, after)
 
+    def _visible(self, records, user):
+        """Those of *records* that *user* may see."""
+        return records.filtered_domain(self.Share.visibility_domain(records._name, user))
+
+    def test_what_an_experiment_holds_is_seen_where_the_experiment_is(self):
+        """A pushed experiment brings its own model, network and integrator, which have no owner record of their own."""
+        nested = {'label': 'ApiHolder', 'dynamics': {'name': 'ApiNestedModel'}, 'network': {'label': 'ApiNestedNetwork', 'number_of_nodes': 2}, 'integration': {'method': 'ApiNestedMethod'}}
+        staff = new_test_user(self.env, login='api_staff', groups='base.group_user')
+        public = self.env.ref('base.public_user')
+        for owner in (self.alice, staff):
+            _, key = self.env['tvbo.api_key'].generate('holder', owner)
+            pushed = self._post('/api/tvbo/v1/experiments', json.dumps(nested), ctype='application/json', headers={'Authorization': 'Bearer ' + key})
+            self.assertEqual(pushed.status_code, 201, pushed.text)
+            share = self.Share.search([('experiment_id', '=', pushed.json()['id'])])
+            model, network, integrator = share.experiment_id.dynamics, share.experiment_id.network, share.experiment_id.integration
+            for part in (model, network, integrator):
+                self.assertEqual((bool(self._visible(part, owner)), bool(self._visible(part, self.bob)), bool(self._visible(part, public))), (True, False, False), part)
+            self.assertNotIn('ApiNestedModel', self._get('/tvbo/models', headers={}).text)
+            self.assertNotIn('ApiNestedMethod', self._get('/tvbo/api/configurator/integrators', headers={}).text)
+            self.assertEqual(self._get(f'/tvbo/model/{model.id}', headers={}).status_code, 404)
+            share.share_with_users(self.bob)
+            self.assertEqual((bool(self._visible(model, self.bob)), bool(self._visible(model, public))), (True, False), 'shared with one person')
+            share.unshare_user(self.bob)
+            self.assertFalse(self._visible(model, self.bob))
+            share.publication_state = 'published'
+            self.assertTrue(self._visible(model, self.bob) and self._visible(network, public))
+            self.assertEqual(self._get(f'/tvbo/model/{model.id}', headers={}).status_code, 200)
+            share.withdraw()
+            self.assertFalse(self._visible(model, self.bob) or self._visible(network, public), 'withdrawn')
+            share.purge_model()
+            self.assertFalse(model.exists() or network.exists() or integrator.exists(), 'the parts go with the element')
+
+    def test_a_name_in_a_pushed_record_links_no_draft_of_another_user(self):
+        secret = self._model('ApiSecretOfBob', self.bob, 'draft')
+        pushed = self._post('/api/tvbo/v1/models', json.dumps({'name': 'ApiDerived', 'derived_from_model': 'ApiSecretOfBob'}), ctype='application/json')
+        self.assertEqual(pushed.status_code, 201, pushed.text)
+        linked = self.Dyn.browse(pushed.json()['id']).derived_from_model
+        self.assertEqual((linked.name, linked.create_uid), ('ApiSecretOfBob', self.alice), 'a record of that name made for the pushed one')
+        self.assertNotEqual(linked, secret)
+        self.assertFalse(self._visible(linked, self.bob))
+
+    def _push_derived(self, name, base):
+        """The model *name* as alice pushes it, derived from the model named *base*."""
+        pushed = self._post('/api/tvbo/v1/models', json.dumps({'name': name, 'derived_from_model': base}), ctype='application/json')
+        self.assertEqual(pushed.status_code, 201, pushed.text)
+        return self.Dyn.browse(pushed.json()['id'])
+
+    def test_a_part_belongs_to_one_element(self):
+        first = self._push_derived('ApiFirst', 'ApiBase')
+        base = first.derived_from_model
+        other = self._push_derived('ApiOther', 'ApiBase')
+        self.assertNotEqual(other.derived_from_model, base, 'a name links no part of another element')
+        again = self._push_derived('ApiFirst', 'ApiBase')
+        self.assertFalse(first.exists() or base.exists(), 'the replaced element goes with its part')
+        self.assertTrue(again.derived_from_model.exists() and other.derived_from_model.exists())
+
+    def test_the_parts_of_a_model_saved_from_the_builder_are_seen_where_the_model_is(self):
+        self.authenticate('api_alice', 'api_alice')
+        saved = self._save(name='BuilderHolder', parameters=[{'name': 'builder_held_a', 'value': 1.0}])
+        parameter = self.Dyn.browse(saved['model_id']).parameters
+        self.assertEqual((bool(self._visible(parameter, self.alice)), bool(self._visible(parameter, self.bob))), (True, False))
+        self._save(name='BuilderHolder', parameters=[{'name': 'builder_held_b', 'value': 2.0}])
+        self.assertFalse(self._visible(self.Dyn.browse(saved['model_id']).parameters, self.bob))
+        self.assertEqual(len(self.Share.search([('dynamics_id', '=', saved['model_id'])]).part_ids), 1, 'the replaced parameter is no longer recorded')
+
+    def test_a_save_from_the_builder_keeps_the_parts_of_a_pushed_model_hidden(self):
+        base = self._push_derived('ApiPushedThenSaved', 'ApiPushedBase').derived_from_model
+        self.authenticate('api_alice', 'api_alice')
+        self._save(name='ApiPushedThenSaved', parameters=[{'name': 'pushed_then_saved', 'value': 1.0}])
+        self.assertTrue(base.exists())
+        self.assertFalse(self._visible(base, self.bob))
+
     def test_push_visibility_query_param_requests_review(self):
         r = self._post('/api/tvbo/v1/models?visibility=shared', 'name: ApiSharedViaQuery\nlabel: S\n')
         self.assertEqual(r.status_code, 201)

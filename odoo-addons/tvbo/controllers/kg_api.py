@@ -17,6 +17,7 @@ from odoo.tools import SQL
 from ..models import bibliography, ingest
 from . import kg_graph
 from .assets import json_payload
+from .building_blocks_api import visible_records
 
 _logger = logging.getLogger(__name__)
 
@@ -415,7 +416,7 @@ def _related(records):
 
 
 def _twins(records):
-    """Each copy among *records*, one model's records, mapped to the library record it copies. A curated experiment carries its own copy of the library model, network or integrator it uses, so a record such an experiment links to folds into the first record of the same name, in any case, that none links to. Saved elements (with a ``tvbo.model_share`` row) neither fold, take copies in, nor make copies, and a copy without a library record stays its own."""
+    """Each copy among *records*, one model's records, mapped to the library record it copies. A curated experiment carries its own copy of the library model, network or integrator it uses, so a record such an experiment links to folds into the first record of the same name, in any case, that none links to. Saved elements and their parts (``ModelShare.saved_ids``) neither fold, take copies in, nor make copies, and a copy without a library record stays its own."""
     shares, experiments = request.env['tvbo.model_share'], request.env['tvbo.simulation_experiment'].sudo()
     curated = [('id', 'not in', list(shares.saved_ids(experiments._name)))]
     embedded = set()
@@ -453,7 +454,7 @@ def _copy_changes(experiments):
             continue
         comodel = request.env[field.comodel_name].sudo()
         if comodel._name not in twins:
-            twins[comodel._name] = _twins(comodel.search(request.env['tvbo.model_share'].visibility_domain(comodel._name)))
+            twins[comodel._name] = _twins(visible_records(comodel._name))
         for experiment in experiments:
             copy = experiment[name]
             if copy.id in twins[comodel._name] and (changes := _changes(copy, comodel.browse(twins[comodel._name][copy.id]))):

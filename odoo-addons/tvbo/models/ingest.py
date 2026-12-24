@@ -145,6 +145,24 @@ def _json_safe(value):
     return value
 
 
+MADE = "made"
+"""The key of a `_create_record` cache under which a caller that sets it to a list gets every record made."""
+
+
+def _made(cache, record):
+    """*record*, just created, after noting it for a caller that asked (``MADE``)."""
+    if MADE in cache:
+        cache[MADE].append(record)
+    return record
+
+
+def _linkable(env, comodel):
+    """Domain on *comodel* for the rows a name in a record may link: for the seed the rows the seed made, for a user's push ``ModelShare.linkable_domain``."""
+    if env.uid == SUPERUSER_ID:
+        return [("create_uid", "=", SUPERUSER_ID)]
+    return env["tvbo.model_share"].linkable_domain(comodel)
+
+
 def _resolve_one(env, comodel, value, cache):
     """Resolve a single related value to a record id."""
     if comodel not in env:
@@ -162,10 +180,10 @@ def _resolve_one(env, comodel, value, cache):
         cache_key = (comodel, key)
         if cache_key in cache:
             return cache[cache_key]
-        rec = Model.search(["|", ("name", "=", key), ("technical_name", "=", key)], limit=1) \
-            if "technical_name" in Model._fields else Model.search([("name", "=", key)], limit=1)
+        named = ["|", ("name", "=", key), ("technical_name", "=", key)] if "technical_name" in Model._fields else [("name", "=", key)]
+        rec = Model.search(named + _linkable(env, comodel), limit=1)
         if not rec and "name" in Model._fields:
-            rec = Model.create({"name": key})
+            rec = _made(cache, Model.create({"name": key}))
         rid = rec.id if rec else None
         cache[cache_key] = rid
         return rid
@@ -256,7 +274,7 @@ def _create_record(env, model_name, data, cache):
             # Degrade gracefully: skip the problematic field, keep the record.
             vals.pop(fname, None)
             _logger.warning("tvbo ingest: %s.%s skipped (%s)", model_name, fname, exc)
-    return Model.create(vals).id
+    return _made(cache, Model.create(vals)).id
 
 
 def _seed_enums(env, datamodel):
@@ -337,6 +355,7 @@ def seed_database(env):
     from tvbo.data import registry
     from tvbo.datamodel import pydantic as datamodel
 
+    env["tvbo.model_share"].hold_saved_models()
     _seed_enums(env, datamodel)
     _audit("enums seeded")
 

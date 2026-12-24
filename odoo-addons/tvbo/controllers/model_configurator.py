@@ -5,8 +5,9 @@ from odoo.http import request
 import logging
 
 from .assets import json_payload
+from ..models.model_sharing import delete_each
 from ..record_code import TVBO, own_code
-from .building_blocks_api import SCHEMA_MODELS, readable_record
+from .building_blocks_api import SCHEMA_MODELS, readable_record, visible_records
 from .ui import available
 
 _logger = logging.getLogger(__name__)
@@ -58,12 +59,9 @@ class ModelConfiguratorController(http.Controller):
 
     @http.route('/tvbo/api/configurator/experiments', type='http', auth='public', methods=['GET'], csrf=False)
     def api_experiments(self, **kwargs):
-        """List simulation experiments visible to the caller: curated/ground-truth
-        (no share row), shared, and the caller's own. Other users' private
-        experiments are excluded so their labels/ids don't leak via this list."""
+        """List the simulation experiments the caller may see: the curated ones, the published ones, their own and those shared with them."""
         try:
-            domain = request.env['tvbo.model_share'].visibility_domain('tvbo.simulation_experiment')
-            records = request.env['tvbo.simulation_experiment'].sudo().search(domain)
+            records = visible_records('tvbo.simulation_experiment')
             data = records.read()
             return self._json_response({'success': True, 'data': data})
         except Exception as e:
@@ -74,7 +72,7 @@ class ModelConfiguratorController(http.Controller):
     def api_dynamics(self, **kwargs):
         """Get all dynamics models the caller may see."""
         try:
-            records = request.env['tvbo.dynamics'].sudo().search(request.env['tvbo.model_share'].visibility_domain('tvbo.dynamics'))
+            records = visible_records('tvbo.dynamics')
             data = records.read()
             return self._json_response({'success': True, 'data': data})
         except Exception as e:
@@ -106,7 +104,7 @@ class ModelConfiguratorController(http.Controller):
     def api_integrators(self, **kwargs):
         """Get all integrators"""
         try:
-            records = request.env['tvbo.integrator'].sudo().search([])
+            records = visible_records('tvbo.integrator')
             data = records.read()
             return self._json_response({'success': True, 'data': data})
         except Exception as e:
@@ -117,7 +115,7 @@ class ModelConfiguratorController(http.Controller):
     def api_couplings(self, **kwargs):
         """Get all coupling functions"""
         try:
-            records = request.env['tvbo.coupling'].sudo().search([])
+            records = visible_records('tvbo.coupling')
             data = records.read()
             return self._json_response({'success': True, 'data': data})
         except Exception as e:
@@ -129,12 +127,12 @@ class ModelConfiguratorController(http.Controller):
         """Get all networks plus the tractograms / parcellations available
         as Many2one targets (used to populate the Network panel selectors)."""
         try:
-            records = request.env['tvbo.network'].sudo().search([])
+            records = visible_records('tvbo.network')
             data = records.read()
 
-            tractograms = request.env['tvbo.tractogram'].sudo().search([]).read(
+            tractograms = visible_records('tvbo.tractogram').read(
                 ['id', 'name', 'label', 'description'])
-            parcellations = request.env['tvbo.parcellation'].sudo().search([]).read(
+            parcellations = visible_records('tvbo.parcellation').read(
                 ['id', 'label', 'atlas'])
 
             return self._json_response({
@@ -153,7 +151,7 @@ class ModelConfiguratorController(http.Controller):
         serves tvbo.observation records (kept under the /monitors path for the
         existing frontend)."""
         try:
-            records = request.env['tvbo.observation'].sudo().search([])
+            records = visible_records('tvbo.observation')
             data = records.read()
             return self._json_response({'success': True, 'data': data})
         except Exception as e:
@@ -260,9 +258,8 @@ class ModelConfiguratorController(http.Controller):
             from tvbo.classes.network import Network
             from .building_blocks_api import validate_experiment
 
-            visible = request.env['tvbo.model_share'].visibility_domain('tvbo.simulation_experiment')  # another user's draft answers 404 like a missing one
-            exp_rec = request.env['tvbo.simulation_experiment'].sudo().search([('id', '=', experiment_id)] + visible)
-            if not exp_rec:
+            exp_rec = readable_record('tvbo.simulation_experiment', experiment_id)
+            if not exp_rec:  # another user's draft answers 404 like a missing one
                 return _err(404, {'success': False, 'error': 'Experiment not found'})
 
             obj, errors = validate_experiment(experiment_id)
@@ -395,19 +392,22 @@ class ModelConfiguratorController(http.Controller):
         owner_id = request.env.user.id
         Share = request.env['tvbo.model_share'].sudo()
         share = Share.search([('owner_user_id', '=', owner_id), ('dynamics_id', '!=', False), ('dynamics_id.name', '=', values['name'])], limit=1)
-        if share:
+        updated = bool(share)
+        if updated:
             dynamics = share.dynamics_id
             stale_children = dynamics._saved_model_children()
             dynamics.write(values)
-            dynamics._unlink_saved_children(stale_children)
+            delete_each(stale_children)
+            share.part_ids.gone().unlink()
             share.content_changed()
         else:
             dynamics = request.env['tvbo.dynamics'].sudo().create(values)
-            Share.create({'dynamics_id': dynamics.id, 'owner_user_id': owner_id})
+            share = Share.create({'dynamics_id': dynamics.id, 'owner_user_id': owner_id})
+        share.hold(dynamics._saved_model_children())
         return {
             'success': True,
             'model_id': dynamics.id,
             'view_url': f'/tvbo/model/{dynamics.id}',
             'manage_url': '/my/models',
-            'message': f'Model "{data.get("name")}" {"updated" if share else "saved"} to your account!'
+            'message': f'Model "{data.get("name")}" {"updated" if updated else "saved"} to your account!'
         }

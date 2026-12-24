@@ -21,11 +21,7 @@ Effective read access to an element is the **union**:
 owner  OR  user ∈ shared_user_ids  OR  publication_state == 'published'
 ```
 
-This single rule lives in `tvbo.model_share.is_accessible_to(user)` and its bulk
-companion `hidden_target_ids(share_field, user)`. Every read path uses them:
-the REST API (`controllers/api.py`), the configurator endpoints
-(`controllers/model_configurator.py`), the Knowledge Graph
-(`controllers/kg_api.py`) and the portal gallery (`controllers/portal.py`).
+This single rule lives in `tvbo.model_share.visibility_domain(model_name, user)`, which hides the saved elements a user may not see together with the records made for them: the model and network inside a pushed experiment, the parameters and equations of a model saved from the builder. Those parts are recorded per element in `tvbo.share_part` when it is saved or pushed, belong to that element alone (a name in another record links none of them) and are deleted with it. Every read path applies this rule: the Knowledge Graph (`controllers/kg_api.py`) uses the domain itself, and the REST API (`controllers/api.py`), the configurator endpoints (`controllers/model_configurator.py`) and the pages in `controllers/main.py` list and open records through `visible_records` and `readable_record` in `controllers/building_blocks_api.py`.
 
 ## Why it lives off the schema entities
 
