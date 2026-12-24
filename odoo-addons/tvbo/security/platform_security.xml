@@ -47,10 +47,7 @@
         <field name="perm_unlink" eval="0"/>
     </record>
 
-    <!-- Defense-in-depth record rules: even outside the sudo controllers, a user
-         can only READ their own + shared rows, and only MODIFY their own. The
-         schema entity tvbo.dynamics stays field-free, so private-model visibility
-         is enforced in the controllers; these rules protect the sharing data. -->
+    <!-- Record rules for the sharing data itself: portal users and staff read their own rows and the shared ones, and staff modify only their own. Whether a private model is visible is decided in the controllers, since tvbo.dynamics carries no platform fields. -->
     <record id="rule_model_share_read" model="ir.rule">
         <field name="name">model_share: read own and shared</field>
         <field name="model_id" ref="model_tvbo_model_share"/>
@@ -69,7 +66,7 @@
         <field name="perm_write" eval="1"/>
         <field name="perm_create" eval="1"/>
         <field name="perm_unlink" eval="1"/>
-        <field name="groups" eval="[(4, ref('base.group_user')), (4, ref('base.group_portal'))]"/>
+        <field name="groups" eval="[(6, 0, [ref('base.group_user')])]"/>
     </record>
 
     <!-- Reviewers additionally see EVERY submission and may decide on the ones

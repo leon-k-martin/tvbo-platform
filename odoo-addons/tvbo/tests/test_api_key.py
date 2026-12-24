@@ -30,13 +30,14 @@ class TestApiKey(TransactionCase):
         self.assertEqual(rec.key_prefix, raw[:12])
         self.assertEqual(rec.user_id, self.alice)
 
+    @mute_logger('odoo.addons.base.models.ir_model')
     def test_a_user_cannot_hand_their_key_to_another_users_name(self):
         """The API reads the caller from the key's user, so a key its owner could rewrite would let them act as anyone."""
         key, raw = self.Key.generate('laptop', self.alice)
         other = new_test_user(self.env, login='apikey_bob', groups='base.group_portal')
-        with self.assertRaises(AccessError), mute_logger('odoo.addons.base.models.ir_model'):
+        with self.assertRaises(AccessError):
             key.with_user(self.alice).write({'user_id': other.id})
-        with self.assertRaises(AccessError), mute_logger('odoo.addons.base.models.ir_model'):
+        with self.assertRaises(AccessError):
             self.Key.with_user(self.alice).create({'name': 'made', 'user_id': other.id, 'key_hash': 'x', 'key_prefix': 'x'})
         self.assertEqual(self.Key.verify(raw), self.alice)
 

@@ -100,15 +100,16 @@ class TestModelSharing(TransactionCase):
         curated = {'bids_dir': str(TVBO / 'database' / 'networks' / 'bids' / 'dk_average'), 'data_file': 'connectome.h5', 'parameters': {'q': {'source': 'tvbo:networks/dk_average'}}}
         self.assertIsNone(own_code(curated))
 
+    @mute_logger('odoo.addons.base.models.ir_model')
     def test_a_portal_user_changes_no_share_on_their_own(self):
         """The controllers act for a portal user; through the ORM they could otherwise publish without review or claim another record."""
         model, share = self._make_model('own_draft', self.alice)
         other = self.Dyn.create({'name': 'unclaimed'})
-        with self.assertRaises(AccessError), mute_logger('odoo.addons.base.models.ir_model'):
+        with self.assertRaises(AccessError):
             share.with_user(self.alice).write({'publication_state': 'published'})
-        with self.assertRaises(AccessError), mute_logger('odoo.addons.base.models.ir_model'):
+        with self.assertRaises(AccessError):
             self.Share.with_user(self.alice).create({'dynamics_id': other.id})
-        with self.assertRaises(AccessError), mute_logger('odoo.addons.base.models.ir_model'):
+        with self.assertRaises(AccessError):
             share.with_user(self.alice).unlink()
 
     def test_a_curated_record_cannot_be_saved_as_someones_own(self):
@@ -143,7 +144,10 @@ class TestModelSharing(TransactionCase):
         self.assertNotIn(b_priv, visible, "others' private hidden")
 
     def test_record_rule_modify_own_only(self):
-        _, b_shared = self._make_model('rr_write_shared', self.bob, 'published')
-        # Alice can read Bob's shared row but must not be able to change it.
+        """Staff may write shares, each only their own."""
+        staff = new_test_user(self.env, login='tvbo_staff', groups='base.group_user')
+        _, published = self._make_model('rr_write_shared', self.bob, 'published')
+        _, own = self._make_model('rr_write_own', staff)
+        own.with_user(staff).write({'review_decision_note': 'mine'})
         with self.assertRaises(AccessError):
-            b_shared.with_user(self.alice).write({'visibility': 'private'})
+            published.with_user(staff).write({'review_decision_note': 'not mine'})

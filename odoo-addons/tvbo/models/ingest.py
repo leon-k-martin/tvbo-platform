@@ -56,11 +56,16 @@ def record_iris():
             for _, category in _INGEST for key, path in _entries(registry, category)}
 
 
+def markers(env, model_name, record_ids):
+    """The markers of those of *record_ids* (of *model_name*) that were ingested from the ground truth."""
+    return env["ir.model.data"].sudo().search([("module", "=", _INGEST_MODULE), ("model", "=", model_name), ("res_id", "in", list(record_ids))])
+
+
 def record_page(env, model_name, record_ids):
     """Each of *record_ids* (of *model_name*) that was ingested from the ground truth, mapped to its TVB-O IRI path; records made on the platform have none."""
-    markers = env["ir.model.data"].sudo().search_read([("module", "=", _INGEST_MODULE), ("model", "=", model_name), ("res_id", "in", list(record_ids))], ["name", "res_id"])
-    iris = record_iris() if markers else {}
-    return {marker["res_id"]: iris[marker["name"]] for marker in markers if marker["name"] in iris}
+    found = markers(env, model_name, record_ids)
+    iris = record_iris() if found else {}
+    return {marker.res_id: iris[marker.name] for marker in found if marker.name in iris}
 
 
 def record_at(env, path):
@@ -194,19 +199,13 @@ def _natural_key(Model, data):
     return None, None
 
 
-def ingested_ids(env, model_name, record_ids):
-    """Those of *record_ids* (of *model_name*) that were ingested from the ground truth."""
-    markers = env["ir.model.data"].sudo().search([("module", "=", _INGEST_MODULE), ("model", "=", model_name), ("res_id", "in", list(record_ids))])
-    return set(markers.mapped("res_id"))
-
-
 def _unmarked_row(env, Model, data):
-    """The one row that holds the natural key of *data* and that the seed made before the markers existed, which it adopts instead of making a twin. None when the key names several such rows, since keys repeat (two experiments declare id=1, twenty atlases and every network's nested atlas are named Schaefer2018); when a marker owns the row; and for a row a user made, alone or inside an experiment they saved, which stays theirs whatever it is called."""
+    """The row the seed made for *data* before markers existed, to adopt instead of making a twin. None unless exactly one unmarked row made by the superuser has its natural key: keys repeat (twenty atlases are named Schaefer2018), and a row a user made stays theirs."""
     field, value = _natural_key(Model, data)
     if not field:
         return None
     prior = Model.search([(field, "=", value), ("create_uid", "=", SUPERUSER_ID)], limit=2)
-    return prior if len(prior) == 1 and not ingested_ids(env, Model._name, prior.ids) else None
+    return prior if len(prior) == 1 and not markers(env, Model._name, prior.ids) else None
 
 
 def _create_record(env, model_name, data, cache):

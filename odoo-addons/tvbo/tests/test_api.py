@@ -154,21 +154,28 @@ class TestApiHttp(HttpCase):
     def _save(self, **model):
         """What the builder's save answers for *model*, as the signed-in user."""
         body = json.dumps({'jsonrpc': '2.0', 'method': 'call', 'params': {'model_data': model}})
-        return self.url_open('/tvbo/configurator/save', data=body, headers={'Content-Type': 'application/json'}, timeout=self._TIMEOUT).json()['result']
+        return self._post('/tvbo/configurator/save', body, ctype='application/json', headers={}).json()['result']
 
     def test_a_save_from_the_builder_makes_a_private_draft_or_nothing(self):
         self.authenticate('api_alice', 'api_alice')
-        state = {'name': 'x', 'initial_value': 0.1, 'equation': {'lhs': 'Derivative(x, t)', 'rhs': '-a*x'}}
-        model = {'parameters': [{'name': 'builder_only_a', 'value': 1.0, 'domain': {'lo': 0, 'hi': 2}}], 'state_variables': [state]}
+        state = {'name': 'x', 'equation': {'lhs': 'Derivative(x, t)', 'rhs': '-a*x'}}
+        derived = {'name': 'd', 'equation': {'lhs': 'd', 'rhs': '2*x'}}
+        model = {'parameters': [{'name': 'builder_only_a', 'value': 1.0, 'domain': {'lo': 0, 'hi': 2}}], 'state_variables': [state], 'derived_variables': [derived]}
         saved = self._save(name='BuilderSaved', **model)
         self.assertTrue(saved['success'], saved)
         share = self.Share.search([('dynamics_id', '=', saved['model_id'])])
         self.assertEqual((share.owner_user_id, share.publication_state), (self.alice, 'draft'))
+        stored = share.dynamics_id
+        self.assertEqual((stored.parameters.domain.hi, stored.state_variables.equation.rhs, stored.state_variables.initial_value, stored.derived_variables.equation.rhs), (2, '-a*x', 0.1, '2*x'))
         with patch.object(type(self.Share), 'create', side_effect=ValueError('no owner could be recorded')), mute_logger('odoo.addons.tvbo.controllers.model_configurator'):
             failed = self._save(name='BuilderFailed', **model)
         self.assertFalse(failed['success'])
         self.assertFalse(self.Dyn.search([('name', '=', 'BuilderFailed')]), 'a failed save leaves no model without an owner')
         self.assertEqual(self.env['tvbo.parameter'].search_count([('name', '=', 'builder_only_a')]), 1, 'nor the parts made for it')
+        self.assertEqual(self._save(name='BuilderSaved', parameters=[{'name': 'builder_only_b', 'value': 2.0}])['model_id'], saved['model_id'])
+        stored.invalidate_recordset()
+        self.assertEqual((stored.parameters.mapped('name'), len(stored.state_variables)), (['builder_only_b'], 0))
+        self.assertFalse(self.env['tvbo.parameter'].search_count([('name', '=', 'builder_only_a')]), 'the parts of the model it replaced are gone')
 
     def test_saving_over_a_reviewed_model_takes_it_back_to_draft(self):
         """What reviewers approved or are looking at is no longer what is stored; a model sent back with a note keeps the note."""
@@ -198,7 +205,7 @@ class TestApiHttp(HttpCase):
     def test_the_experiments_page_lists_no_draft_of_another_user(self):
         self._exp('PageDraftOfBob', self.bob, 'draft')
         self._exp('PagePublishedOfBob', self.bob, 'published')
-        page = self.url_open('/tvbo/studies', timeout=self._TIMEOUT).text
+        page = self._get('/tvbo/studies', headers={}).text
         self.assertIn('PagePublishedOfBob', page)
         self.assertNotIn('PageDraftOfBob', page)
 

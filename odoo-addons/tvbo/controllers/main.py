@@ -24,10 +24,7 @@ class TVBOWebsite(http.Controller):
         Non-public user-saved models are excluded so they never leak into the
         public gallery — their owner finds them under /my/models instead.
         """
-        hidden = request.env['tvbo.model_share'].sudo().hidden_target_ids(
-            'dynamics_id', request.env.user)
-        domain = [('id', 'not in', hidden)] if hidden else []
-        models = request.env['tvbo.dynamics'].sudo().search(domain)
+        models = request.env['tvbo.dynamics'].sudo().search(request.env['tvbo.model_share'].visibility_domain('tvbo.dynamics'))
         return request.render('tvbo.tvbo_models_list', {
             'models': models,
         })

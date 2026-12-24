@@ -42,7 +42,7 @@ from odoo import _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
 
 from ..record_code import own_code, refuses_code_in_records
-from .ingest import ingested_ids
+from .ingest import markers
 
 _logger = logging.getLogger(__name__)
 
@@ -233,7 +233,7 @@ class ModelShare(models.Model):
             filled = sum(1 for fname in _TARGET_FIELDS if share[fname])
             if filled != 1:
                 raise ValidationError(_('A share must reference exactly one of a model, an experiment or a study.'))
-            if ingested_ids(self.env, share.target._name, share.target.ids):
+            if markers(self.env, share.target._name, share.target.ids):
                 raise ValidationError(_('“%s” belongs to the curated ground truth and cannot be saved as someone\'s own.') % share.target.display_name)
 
     # ------------------------------------------------------------------ #
@@ -603,6 +603,12 @@ class ModelShare(models.Model):
         except Exception:  # noqa: BLE001 - mail infra optional
             pass
         return {'success': True, 'state': 'draft'}
+
+    def content_changed(self):
+        """The owner edited the element in place: what was reviewed or awaits review is no longer what is stored, so it goes back to draft. An element sent back with a note keeps its state and the note."""
+        for share in self:
+            if share.publication_state in ('in_review', 'published'):
+                share.withdraw()
 
     def action_approve(self, note=None):
         """Reviewer action: approve and publish."""
