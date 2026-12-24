@@ -19,6 +19,7 @@ from datetime import date
 from odoo.tests import tagged
 from odoo.tests.common import HttpCase, TransactionCase
 
+from odoo.addons.tvbo.controllers.building_blocks_api import _resolve_record_deep
 from odoo.addons.tvbo.models import bibliography, ingest
 from odoo.addons.tvbo.models.ingest import _json_safe, _xmlid
 
@@ -46,6 +47,15 @@ class TestJsonSafe(TransactionCase):
         self.assertEqual(_xmlid('SimulationTool', 'AUTO-07p'), 'simulationtool_auto_07p')
         # category-prefixed, so same entry name in two categories never collides
         self.assertNotEqual(_xmlid('Study', 'X'), _xmlid('Network', 'X'))
+
+
+class TestStoredShape(TransactionCase):
+
+    def test_a_number_nobody_gave_is_absent_from_the_record_read_back(self):
+        """Odoo reads an unset number as 0, which tvbo would take for an interval of no steps; a 0 someone gave stays."""
+        Stage = self.env['tvbo.optimization_stage']
+        self.assertNotIn('save_every', _resolve_record_deep(Stage.create({'name': 'unset'})))
+        self.assertEqual(_resolve_record_deep(Stage.create({'name': 'given', 'save_every': 0}))['save_every'], 0)
 
 
 class TestBibliography(TransactionCase):

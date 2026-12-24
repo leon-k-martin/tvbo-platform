@@ -22,6 +22,7 @@ import re
 
 from odoo import http, models
 from odoo.http import request
+from odoo.tools import SQL
 
 from ..models import schema_models
 from .assets import json_payload
@@ -262,6 +263,14 @@ def _is_enum_model(recordset):
     return 'technical_name' in recordset._fields and 'name' in recordset._fields
 
 
+def _unset_numbers(record):
+    """The stored number fields of *record* that hold no value. Odoo reads such a field as 0, which tvbo would take for a number someone gave."""
+    names = [name for name, field in record._fields.items() if field.type in ('integer', 'float') and field.store]
+    record.flush_recordset(names)
+    record.env.cr.execute(SQL("SELECT %s FROM %s WHERE id = %s", SQL(", ").join(map(SQL.identifier, names)), SQL.identifier(record._table), record.id))
+    return [name for name, value in zip(names, record.env.cr.fetchone()) if value is None]
+
+
 def _resolve_record_deep(record, depth=8, _seen=None, _memo=None):
     """Deep-resolve an Odoo record to a nested dict.
 
@@ -285,6 +294,8 @@ def _resolve_record_deep(record, depth=8, _seen=None, _memo=None):
     _seen.add(key)
     try:
         data = record.read()[0]
+        for field_name in _unset_numbers(record):
+            del data[field_name]
         for field_name, field_obj in record._fields.items():
             if not field_obj.relational:
                 continue
