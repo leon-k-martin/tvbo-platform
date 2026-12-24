@@ -6,9 +6,10 @@
 from datetime import timedelta
 
 from odoo import fields
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import HttpCase, tagged
 from odoo.tests.common import TransactionCase, new_test_user
+from odoo.tools import mute_logger
 
 from odoo.addons.tvbo.models.api_key import KEY_PREFIX, MAX_KEYS_PER_USER
 
@@ -28,6 +29,16 @@ class TestApiKey(TransactionCase):
         self.assertEqual(rec.key_hash, self.Key._hash(raw))
         self.assertEqual(rec.key_prefix, raw[:12])
         self.assertEqual(rec.user_id, self.alice)
+
+    def test_a_user_cannot_hand_their_key_to_another_users_name(self):
+        """The API reads the caller from the key's user, so a key its owner could rewrite would let them act as anyone."""
+        key, raw = self.Key.generate('laptop', self.alice)
+        other = new_test_user(self.env, login='apikey_bob', groups='base.group_portal')
+        with self.assertRaises(AccessError), mute_logger('odoo.addons.base.models.ir_model'):
+            key.with_user(self.alice).write({'user_id': other.id})
+        with self.assertRaises(AccessError), mute_logger('odoo.addons.base.models.ir_model'):
+            self.Key.with_user(self.alice).create({'name': 'made', 'user_id': other.id, 'key_hash': 'x', 'key_prefix': 'x'})
+        self.assertEqual(self.Key.verify(raw), self.alice)
 
     def test_verify_matches_and_rejects_wrong(self):
         _, raw = self.Key.generate('k', self.alice)

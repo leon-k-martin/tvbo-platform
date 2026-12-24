@@ -18,6 +18,8 @@ import logging
 import math
 import re
 
+from odoo import SUPERUSER_ID
+
 from . import bibliography
 from .schema_models import RENAMED_SLOTS
 
@@ -192,6 +194,21 @@ def _natural_key(Model, data):
     return None, None
 
 
+def ingested_ids(env, model_name, record_ids):
+    """Those of *record_ids* (of *model_name*) that were ingested from the ground truth."""
+    markers = env["ir.model.data"].sudo().search([("module", "=", _INGEST_MODULE), ("model", "=", model_name), ("res_id", "in", list(record_ids))])
+    return set(markers.mapped("res_id"))
+
+
+def _unmarked_row(env, Model, data):
+    """The one row that holds the natural key of *data* and that the seed made before the markers existed, which it adopts instead of making a twin. None when the key names several such rows, since keys repeat (two experiments declare id=1, twenty atlases and every network's nested atlas are named Schaefer2018); when a marker owns the row; and for a row a user made, alone or inside an experiment they saved, which stays theirs whatever it is called."""
+    field, value = _natural_key(Model, data)
+    if not field:
+        return None
+    prior = Model.search([(field, "=", value), ("create_uid", "=", SUPERUSER_ID)], limit=2)
+    return prior if len(prior) == 1 and not ingested_ids(env, Model._name, prior.ids) else None
+
+
 def _create_record(env, model_name, data, cache):
     """Recursively create an Odoo record from a schema-shaped dict; return id."""
     if model_name not in env:
@@ -363,13 +380,7 @@ def seed_database(env):
                             continue
                         marker.unlink()
                     data = _ground_truth(str(path), pyd_cls_name)
-                    # Adopt a pre-external-id row only when the natural key names exactly one row and no marker owns it, since keys repeat (two experiments declare id=1, twenty atlases and every network's nested atlas are named Schaefer2018).
-                    kf, kv = _natural_key(Model, data)
-                    prior = Model.search([(kf, "=", kv)], limit=2) if kf else None
-                    if prior and (len(prior) > 1 or IMD.search([("module", "=", _INGEST_MODULE),
-                                                                ("model", "=", model_name),
-                                                                ("res_id", "=", prior.id)], limit=1)):
-                        prior = None
+                    prior = _unmarked_row(env, Model, data)
                     if prior:
                         rec_id = prior.id
                         skipped += 1

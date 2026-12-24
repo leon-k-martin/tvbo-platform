@@ -54,8 +54,9 @@ class TestStoredShape(TransactionCase):
     def test_a_number_nobody_gave_is_absent_from_the_record_read_back(self):
         """Odoo reads an unset number as 0, which tvbo would take for an interval of no steps; a 0 someone gave stays."""
         Stage = self.env['tvbo.optimization_stage']
-        self.assertNotIn('save_every', _resolve_record_deep(Stage.create({'name': 'unset'})))
-        self.assertEqual(_resolve_record_deep(Stage.create({'name': 'given', 'save_every': 0}))['save_every'], 0)
+        number = next(name for name, field in Stage._fields.items() if field.type in ('integer', 'float') and field.store and name != 'id' and field.default is None)
+        self.assertNotIn(number, _resolve_record_deep(Stage.create({'name': 'unset'})))
+        self.assertEqual(_resolve_record_deep(Stage.create({'name': 'given', number: 0}))[number], 0)
 
 
 class TestBibliography(TransactionCase):

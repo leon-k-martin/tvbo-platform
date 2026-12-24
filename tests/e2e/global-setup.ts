@@ -13,10 +13,8 @@ u = env['res.users'].sudo()
 fx = u.search([('login','=','${USER}')], limit=1) or u.create({'name':'Docs Demo','login':'${USER}','email':'${USER}@example.com'})
 fx.write({'password':'${PASS}','group_ids':[(6,0,[env.ref('base.group_portal').id])]})
 MS = env['tvbo.model_share'].sudo()
-dyn = (env['tvbo.dynamics'].sudo().search([('name','=','Generic2dOscillator')], limit=1)
-       or env['tvbo.dynamics'].sudo().search([], limit=1))
-if dyn and not MS.search([('owner_user_id','=',fx.id),('dynamics_id','=',dyn.id)], limit=1):
-    MS.create({'owner_user_id':fx.id,'dynamics_id':dyn.id})
+if not MS.search([('owner_user_id','=',fx.id),('dynamics_id','!=',False)], limit=1):
+    MS.create({'owner_user_id':fx.id,'dynamics_id':env['tvbo.dynamics'].sudo().create({'name':'DocsDemoOscillator','label':'Docs demo oscillator'}).id})
 env.cr.commit()
 print('FIXTURE_OK', fx.id)
 `;

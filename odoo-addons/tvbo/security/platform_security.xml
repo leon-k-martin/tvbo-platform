@@ -36,16 +36,15 @@
         <field name="perm_create" eval="1"/>
         <field name="perm_unlink" eval="1"/>
     </record>
-    <!-- Portal users reach sharing through sudo controllers, but grant ORM read
-         too so non-sudo/API paths can use the record rules below. -->
+    <!-- Portal users save, share and submit through the controllers, which check ownership and act as superuser. On their own they only read: a row they could write would let them publish without review or claim another record. -->
     <record id="access_tvbo_model_share_portal" model="ir.model.access">
         <field name="name">tvbo.model_share portal</field>
         <field name="model_id" ref="model_tvbo_model_share"/>
         <field name="group_id" ref="base.group_portal"/>
         <field name="perm_read" eval="1"/>
-        <field name="perm_write" eval="1"/>
-        <field name="perm_create" eval="1"/>
-        <field name="perm_unlink" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
+        <field name="perm_unlink" eval="0"/>
     </record>
 
     <!-- Defense-in-depth record rules: even outside the sudo controllers, a user
@@ -149,15 +148,14 @@
         <field name="groups" eval="[(4, ref('group_tvbo_reviewer'))]"/>
     </record>
 
-    <!-- Personal API keys: users manage their own; the raw key_hash field is
-         already restricted to base.group_system on the model. -->
+    <!-- Personal API keys: a user sees and revokes their own. Keys are made by the key page, as superuser; a key a user could write could be handed to another user's name. The raw key_hash field is restricted to base.group_system on the model. -->
     <record id="access_tvbo_api_key_user" model="ir.model.access">
         <field name="name">tvbo.api_key user</field>
         <field name="model_id" ref="model_tvbo_api_key"/>
         <field name="group_id" ref="base.group_user"/>
         <field name="perm_read" eval="1"/>
-        <field name="perm_write" eval="1"/>
-        <field name="perm_create" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
         <field name="perm_unlink" eval="1"/>
     </record>
     <record id="access_tvbo_api_key_portal" model="ir.model.access">
@@ -165,8 +163,8 @@
         <field name="model_id" ref="model_tvbo_api_key"/>
         <field name="group_id" ref="base.group_portal"/>
         <field name="perm_read" eval="1"/>
-        <field name="perm_write" eval="1"/>
-        <field name="perm_create" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
         <field name="perm_unlink" eval="1"/>
     </record>
     <record id="rule_api_key_own" model="ir.rule">

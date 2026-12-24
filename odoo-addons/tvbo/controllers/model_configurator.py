@@ -353,161 +353,148 @@ class ModelConfiguratorController(http.Controller):
 
     @http.route('/tvbo/configurator/save', type='jsonrpc', auth='user', website=True, csrf=True)
     def save_model(self, **kwargs):
-        """Save a new neural mass model configuration to database"""
+        """Save the builder's model to the user's account, as a new private draft or over the model of that name the user owns. A save that fails leaves nothing behind."""
+        data = kwargs.get('model_data')
+        if not data:
+            return {'success': False, 'error': 'No model data provided'}
         try:
-            data = kwargs.get('model_data')
-            if not data:
-                return {'success': False, 'error': 'No model data provided'}
-
-            _logger.info(f"Saving model: {data.get('name')}")
-
-            # request.env.user is the real session user even though we create
-            # with sudo() below — capture it before sudo to stamp ownership.
-            owner_id = request.env.user.id
-
-            # Create the neural mass model
-            model_vals = {
-                'name': data.get('name'),
-                'label': data.get('label') or data.get('name'),
-                'description': data.get('description', ''),
-                'number_of_modes': data.get('number_of_modes', 1),
-            }
-
-            # Build the child records first — independent of whether we end up
-            # creating a new model or updating one the user already owns.
-            param_ids = []
-            for param_data in data.get('parameters', []):
-                # Create domain (Range) if provided
-                domain_id = None
-                if param_data.get('domain'):
-                    domain_vals = {
-                        'lo': param_data['domain'].get('lo'),
-                        'hi': param_data['domain'].get('hi'),
-                        'step': param_data['domain'].get('step'),
-                    }
-                    domain = request.env['tvbo.range'].sudo().create(domain_vals)
-                    domain_id = domain.id
-
-                param_vals = {
-                    'name': param_data.get('name'),
-                    'value': param_data.get('value'),
-                    'unit': param_data.get('unit'),
-                    'description': param_data.get('description'),
-                    'domain': domain_id,
-                }
-                param = request.env['tvbo.parameter'].sudo().create(param_vals)
-                param_ids.append(param.id)
-
-            # Create state variables
-            sv_ids = []
-            for sv_data in data.get('state_variables', []):
-                # Create equation if provided
-                eq_id = None
-                if sv_data.get('equation'):
-                    eq_vals = {
-                        'lefthandside': sv_data['equation'].get('lhs'),
-                        'righthandside': sv_data['equation'].get('rhs'),
-                    }
-                    equation = request.env['tvbo.equation'].sudo().create(eq_vals)
-                    eq_id = equation.id
-
-                # Create domain if provided
-                domain_id = None
-                if sv_data.get('domain'):
-                    domain_vals = {
-                        'lo': sv_data['domain'].get('lo'),
-                        'hi': sv_data['domain'].get('hi'),
-                    }
-                    domain = request.env['tvbo.range'].sudo().create(domain_vals)
-                    domain_id = domain.id
-
-                sv_vals = {
-                    'name': sv_data.get('name'),
-                    'description': sv_data.get('description'),
-                    'initial_value': sv_data.get('initial_value', 0.1),
-                    'equation': eq_id,
-                    'domain': domain_id,
-                }
-                sv = request.env['tvbo.state_variable'].sudo().create(sv_vals)
-                sv_ids.append(sv.id)
-
-            # Create derived variables
-            dv_ids = []
-            for dv_data in data.get('derived_variables', []):
-                eq_id = None
-                if dv_data.get('equation'):
-                    eq_vals = {
-                        'lefthandside': dv_data['equation'].get('lhs'),
-                        'righthandside': dv_data['equation'].get('rhs'),
-                    }
-                    equation = request.env['tvbo.equation'].sudo().create(eq_vals)
-                    eq_id = equation.id
-
-                dv_vals = {
-                    'name': dv_data.get('name'),
-                    'description': dv_data.get('description'),
-                    'equation': eq_id,
-                }
-                dv = request.env['tvbo.derived_variable'].sudo().create(dv_vals)
-                dv_ids.append(dv.id)
-
-            # Create coupling terms
-            ct_ids = []
-            for ct_data in data.get('coupling_terms', []):
-                ct_vals = {
-                    'name': ct_data.get('name'),
-                    'value': ct_data.get('value'),
-                }
-                ct = request.env['tvbo.parameter'].sudo().create(ct_vals)
-                ct_ids.append(ct.id)
-
-            relations = {
-                'parameters': [(6, 0, param_ids)],
-                'state_variables': [(6, 0, sv_ids)],
-                'derived_variables': [(6, 0, dv_ids)],
-                'coupling_terms': [(6, 0, ct_ids)],
-            }
-
-            Dynamics = request.env['tvbo.dynamics'].sudo()
-            Share = request.env['tvbo.model_share'].sudo()
-
-            # Update-in-place: if the user already owns a model with this name,
-            # update it instead of creating a duplicate (and drop the children it
-            # previously owned so they don't pile up as orphans).
-            owned = Share.search([('owner_user_id', '=', owner_id)]).dynamics_id
-            existing = owned.filtered(lambda d: d.name == model_vals['name'])[:1]
-
-            if existing:
-                dynamics = existing
-                stale_children = dynamics._saved_model_children()
-                dynamics.write({**model_vals, **relations})
-                dynamics._unlink_saved_children(stale_children)
-                action = 'updated'
-            else:
-                dynamics = Dynamics.create(model_vals)
-                dynamics.write(relations)
-                # Platform-only ownership/sharing record (kept off tvbo.dynamics
-                # so it never leaks into the schema-validated serialization). It
-                # starts as a private draft; the owner shares or publishes it
-                # later from My Models.
-                Share.create({
-                    'dynamics_id': dynamics.id,
-                    'owner_user_id': owner_id,
-                    'publication_state': 'draft',
-                })
-                action = 'saved'
-
-            return {
-                'success': True,
-                'model_id': dynamics.id,
-                'view_url': f'/tvbo/model/{dynamics.id}',
-                'manage_url': '/my/models',
-                'message': f'Model "{data.get("name")}" {action} to your account!'
-            }
-
+            with request.env.cr.savepoint():
+                return self._save_model(data)
         except Exception as e:
             _logger.error(f"Error saving model: {str(e)}", exc_info=True)
             return {
                 'success': False,
                 'error': str(e)
             }
+
+    def _save_model(self, data):
+        """Store *data*, the builder's model, and answer what the builder shows.
+
+        The child records are made first. A model of that name the user already owns is then updated in place and the children it had are dropped; its coupling inputs are kept, since the builder does not send them. Any other model is new and gets its ownership record, a private draft the owner shares or publishes later from My Models; that record is kept off `tvbo.dynamics` so it never reaches the schema-validated serialization.
+        """
+        _logger.info(f"Saving model: {data.get('name')}")
+
+        owner_id = request.env.user.id  # the session's user; the records below are made as superuser
+
+        # Create the neural mass model
+        model_vals = {
+            'name': data.get('name'),
+            'label': data.get('label') or data.get('name'),
+            'description': data.get('description', ''),
+            'number_of_modes': data.get('number_of_modes', 1),
+        }
+
+        param_ids = []
+        for param_data in data.get('parameters', []):
+            # Create domain (Range) if provided
+            domain_id = None
+            if param_data.get('domain'):
+                domain_vals = {
+                    'lo': param_data['domain'].get('lo'),
+                    'hi': param_data['domain'].get('hi'),
+                    'step': param_data['domain'].get('step'),
+                }
+                domain = request.env['tvbo.range'].sudo().create(domain_vals)
+                domain_id = domain.id
+
+            param_vals = {
+                'name': param_data.get('name'),
+                'value': param_data.get('value'),
+                'unit': param_data.get('unit'),
+                'description': param_data.get('description'),
+                'domain': domain_id,
+            }
+            param = request.env['tvbo.parameter'].sudo().create(param_vals)
+            param_ids.append(param.id)
+
+        # Create state variables
+        sv_ids = []
+        for sv_data in data.get('state_variables', []):
+            # Create equation if provided
+            eq_id = None
+            if sv_data.get('equation'):
+                eq_vals = {
+                    'lhs': sv_data['equation'].get('lhs'),
+                    'rhs': sv_data['equation'].get('rhs'),
+                }
+                equation = request.env['tvbo.equation'].sudo().create(eq_vals)
+                eq_id = equation.id
+
+            # Create domain if provided
+            domain_id = None
+            if sv_data.get('domain'):
+                domain_vals = {
+                    'lo': sv_data['domain'].get('lo'),
+                    'hi': sv_data['domain'].get('hi'),
+                }
+                domain = request.env['tvbo.range'].sudo().create(domain_vals)
+                domain_id = domain.id
+
+            sv_vals = {
+                'name': sv_data.get('name'),
+                'description': sv_data.get('description'),
+                'initial_value': sv_data.get('initial_value', 0.1),
+                'equation': eq_id,
+                'domain': domain_id,
+            }
+            sv = request.env['tvbo.state_variable'].sudo().create(sv_vals)
+            sv_ids.append(sv.id)
+
+        # Create derived variables
+        dv_ids = []
+        for dv_data in data.get('derived_variables', []):
+            eq_id = None
+            if dv_data.get('equation'):
+                eq_vals = {
+                    'lhs': dv_data['equation'].get('lhs'),
+                    'rhs': dv_data['equation'].get('rhs'),
+                }
+                equation = request.env['tvbo.equation'].sudo().create(eq_vals)
+                eq_id = equation.id
+
+            dv_vals = {
+                'name': dv_data.get('name'),
+                'description': dv_data.get('description'),
+                'equation': eq_id,
+            }
+            dv = request.env['tvbo.derived_variable'].sudo().create(dv_vals)
+            dv_ids.append(dv.id)
+
+        relations = {
+            'parameters': [(6, 0, param_ids)],
+            'state_variables': [(6, 0, sv_ids)],
+            'derived_variables': [(6, 0, dv_ids)],
+        }
+
+        Dynamics = request.env['tvbo.dynamics'].sudo()
+        Share = request.env['tvbo.model_share'].sudo()
+
+        owned = Share.search([('owner_user_id', '=', owner_id)]).dynamics_id
+        existing = owned.filtered(lambda d: d.name == model_vals['name'])[:1]
+
+        if existing:
+            dynamics = existing
+            stale_children = dynamics._saved_model_children()
+            dynamics.write({**model_vals, **relations})
+            dynamics._unlink_saved_children(stale_children)
+            share = Share.search([('dynamics_id', '=', dynamics.id)])
+            if share.publication_state in ('in_review', 'published'):
+                share.withdraw()  # what was reviewed or awaits review is no longer what is stored
+            action = 'updated'
+        else:
+            dynamics = Dynamics.create(model_vals)
+            dynamics.write(relations)
+            Share.create({
+                'dynamics_id': dynamics.id,
+                'owner_user_id': owner_id,
+                'publication_state': 'draft',
+            })
+            action = 'saved'
+
+        return {
+            'success': True,
+            'model_id': dynamics.id,
+            'view_url': f'/tvbo/model/{dynamics.id}',
+            'manage_url': '/my/models',
+            'message': f'Model "{data.get("name")}" {action} to your account!'
+        }

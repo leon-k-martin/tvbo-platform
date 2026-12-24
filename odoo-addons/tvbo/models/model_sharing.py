@@ -37,10 +37,12 @@ machine is the single source of truth.
 import json
 import logging
 
+from markupsafe import Markup
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
 
 from ..record_code import own_code, refuses_code_in_records
+from .ingest import ingested_ids
 
 _logger = logging.getLogger(__name__)
 
@@ -225,13 +227,14 @@ class ModelShare(models.Model):
             share.validation_html = share._render_validation_html()
 
     @api.constrains('dynamics_id', 'experiment_id', 'study_id')
-    def _check_single_target(self):
+    def _check_target(self):
+        """A share describes exactly one element, and never one of the curated ground truth, which nobody owns."""
         for share in self:
             filled = sum(1 for fname in _TARGET_FIELDS if share[fname])
             if filled != 1:
-                raise ValidationError(_(
-                    'A share must reference exactly one of a model, an experiment '
-                    'or a study.'))
+                raise ValidationError(_('A share must reference exactly one of a model, an experiment or a study.'))
+            if ingested_ids(self.env, share.target._name, share.target.ids):
+                raise ValidationError(_('“%s” belongs to the curated ground truth and cannot be saved as someone\'s own.') % share.target.display_name)
 
     # ------------------------------------------------------------------ #
     # Target helpers
@@ -536,13 +539,14 @@ class ModelShare(models.Model):
         return '; '.join(parts)
 
     def _render_validation_html(self):
+        """The last validation report as markup for the reviewer's page. What the checks quote from the submission is text there, never markup."""
         self.ensure_one()
         if not self.validation_report:
-            return '<p class="text-muted">Not validated yet.</p>'
+            return Markup('<p class="text-muted">Not validated yet.</p>')
         try:
             report = json.loads(self.validation_report)
         except (ValueError, TypeError):
-            return '<pre>%s</pre>' % (self.validation_report or '')
+            return Markup('<pre>%s</pre>') % self.validation_report
         rows = []
         for check in report.get('checks', []):
             if check.get('skipped'):
@@ -551,15 +555,13 @@ class ModelShare(models.Model):
                 icon, cls = '✓', 'text-success'
             else:
                 icon, cls = '✗', 'text-danger'
-            rows.append(
-                '<li><span class="%s"><strong>%s %s</strong></span> — %s</li>'
-                % (cls, icon, check.get('label', check.get('id', '')),
-                   (check.get('detail') or '')))
-        banner = ('<p class="text-success"><strong>All automated checks passed.</strong></p>'
-                  if report.get('passed')
-                  else '<p class="text-danger"><strong>Automated validation failed.</strong> '
-                       'Fix the items below and resubmit.</p>')
-        return banner + '<ul>' + ''.join(rows) + '</ul>'
+            label = check.get('label', check.get('id', ''))
+            rows.append(Markup('<li><span class="%s"><strong>%s %s</strong></span> — %s</li>') % (cls, icon, label, check.get('detail') or ''))
+        if report.get('passed'):
+            banner = Markup('<p class="text-success"><strong>All automated checks passed.</strong></p>')
+        else:
+            banner = Markup('<p class="text-danger"><strong>Automated validation failed.</strong> Fix the items below and resubmit.</p>')
+        return banner + Markup('<ul>%s</ul>') % Markup('').join(rows)
 
     # ------------------------------------------------------------------ #
     # Workflow transitions

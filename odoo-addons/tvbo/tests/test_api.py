@@ -10,9 +10,11 @@ no ownership fields), so it is NOT covered by the ORM record-rule tests. Run:
 import json
 import os
 import tempfile
+from unittest.mock import patch
 
 from odoo.tests import tagged
 from odoo.tests.common import HttpCase, new_test_user
+from odoo.tools import mute_logger
 
 from ..record_code import refuses_code_in_records
 
@@ -149,6 +151,37 @@ class TestApiHttp(HttpCase):
             self.assertIn('holds code or names a file of its own', bundle.json()['error'])
         self.assertFalse(os.path.exists(made))
 
+    def _save(self, **model):
+        """What the builder's save answers for *model*, as the signed-in user."""
+        body = json.dumps({'jsonrpc': '2.0', 'method': 'call', 'params': {'model_data': model}})
+        return self.url_open('/tvbo/configurator/save', data=body, headers={'Content-Type': 'application/json'}, timeout=self._TIMEOUT).json()['result']
+
+    def test_a_save_from_the_builder_makes_a_private_draft_or_nothing(self):
+        self.authenticate('api_alice', 'api_alice')
+        state = {'name': 'x', 'initial_value': 0.1, 'equation': {'lhs': 'Derivative(x, t)', 'rhs': '-a*x'}}
+        model = {'parameters': [{'name': 'builder_only_a', 'value': 1.0, 'domain': {'lo': 0, 'hi': 2}}], 'state_variables': [state]}
+        saved = self._save(name='BuilderSaved', **model)
+        self.assertTrue(saved['success'], saved)
+        share = self.Share.search([('dynamics_id', '=', saved['model_id'])])
+        self.assertEqual((share.owner_user_id, share.publication_state), (self.alice, 'draft'))
+        with patch.object(type(self.Share), 'create', side_effect=ValueError('no owner could be recorded')), mute_logger('odoo.addons.tvbo.controllers.model_configurator'):
+            failed = self._save(name='BuilderFailed', **model)
+        self.assertFalse(failed['success'])
+        self.assertFalse(self.Dyn.search([('name', '=', 'BuilderFailed')]), 'a failed save leaves no model without an owner')
+        self.assertEqual(self.env['tvbo.parameter'].search_count([('name', '=', 'builder_only_a')]), 1, 'nor the parts made for it')
+
+    def test_saving_over_a_reviewed_model_takes_it_back_to_draft(self):
+        """What reviewers approved or are looking at is no longer what is stored; a model sent back with a note keeps the note."""
+        self.authenticate('api_alice', 'api_alice')
+        first = self._save(name='BuilderReviewed', description='as submitted')
+        share = self.Share.search([('dynamics_id', '=', first['model_id'])])
+        for state, after in (('published', 'draft'), ('in_review', 'draft'), ('changes_requested', 'changes_requested')):
+            share.publication_state = state
+            again = self._save(name='BuilderReviewed', description=f'changed while {state}')
+            self.assertEqual(again['model_id'], first['model_id'])
+            share.invalidate_recordset()
+            self.assertEqual(share.publication_state, after)
+
     def test_push_visibility_query_param_requests_review(self):
         r = self._post('/api/tvbo/v1/models?visibility=shared', 'name: ApiSharedViaQuery\nlabel: S\n')
         self.assertEqual(r.status_code, 201)
@@ -162,6 +195,13 @@ class TestApiHttp(HttpCase):
     # ------------------------------------------------------------------ #
     # Experiments
     # ------------------------------------------------------------------ #
+    def test_the_experiments_page_lists_no_draft_of_another_user(self):
+        self._exp('PageDraftOfBob', self.bob, 'draft')
+        self._exp('PagePublishedOfBob', self.bob, 'published')
+        page = self.url_open('/tvbo/studies', timeout=self._TIMEOUT).text
+        self.assertIn('PagePublishedOfBob', page)
+        self.assertNotIn('PageDraftOfBob', page)
+
     def test_experiments_list_excludes_others_private(self):
         a_exp = self._exp('api_exp_alice', self.alice, 'draft')
         b_exp = self._exp('api_exp_bob', self.bob, 'draft')

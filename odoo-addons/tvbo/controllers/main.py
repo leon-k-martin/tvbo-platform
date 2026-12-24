@@ -69,8 +69,8 @@ class TVBOWebsite(http.Controller):
 
     @http.route('/tvbo/studies', type='http', auth='public', website=True)
     def studies(self, **kw):
-        """List all research studies."""
-        studies = request.env['tvbo.simulation_experiment'].sudo().search([])
+        """List the experiments the visitor may see: the curated and the published ones, and their own."""
+        studies = request.env['tvbo.simulation_experiment'].sudo().search(request.env['tvbo.model_share'].visibility_domain('tvbo.simulation_experiment'))
         return request.render('tvbo.tvbo_studies_list', {
             'studies': studies,
         })

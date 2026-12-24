@@ -5,15 +5,16 @@ These run against the ORM (no live HTTP stack needed):
 
     odoo -u tvbo --test-enable --test-tags /tvbo --stop-after-init
 """
+import json
 from unittest.mock import Mock, patch
 
 import psycopg2
 
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests.common import TransactionCase, new_test_user
 from odoo.tools import mute_logger
 
-from ..models import model_sharing
+from ..models import ingest, model_sharing
 from ..record_code import TVBO, own_code
 
 
@@ -98,6 +99,36 @@ class TestModelSharing(TransactionCase):
             self.assertEqual(own_code(held), place)
         curated = {'bids_dir': str(TVBO / 'database' / 'networks' / 'bids' / 'dk_average'), 'data_file': 'connectome.h5', 'parameters': {'q': {'source': 'tvbo:networks/dk_average'}}}
         self.assertIsNone(own_code(curated))
+
+    def test_a_portal_user_changes_no_share_on_their_own(self):
+        """The controllers act for a portal user; through the ORM they could otherwise publish without review or claim another record."""
+        model, share = self._make_model('own_draft', self.alice)
+        other = self.Dyn.create({'name': 'unclaimed'})
+        with self.assertRaises(AccessError), mute_logger('odoo.addons.base.models.ir_model'):
+            share.with_user(self.alice).write({'publication_state': 'published'})
+        with self.assertRaises(AccessError), mute_logger('odoo.addons.base.models.ir_model'):
+            self.Share.with_user(self.alice).create({'dynamics_id': other.id})
+        with self.assertRaises(AccessError), mute_logger('odoo.addons.base.models.ir_model'):
+            share.with_user(self.alice).unlink()
+
+    def test_a_curated_record_cannot_be_saved_as_someones_own(self):
+        curated = self.Dyn.create({'name': 'curated'})
+        self.env['ir.model.data'].create({'module': ingest._INGEST_MODULE, 'name': 'models_curated_for_the_test', 'model': 'tvbo.dynamics', 'res_id': curated.id})
+        with self.assertRaisesRegex(ValidationError, 'curated ground truth'):
+            self.Share.create({'dynamics_id': curated.id, 'owner_user_id': self.alice.id})
+
+    def test_the_seed_adopts_no_record_a_user_made(self):
+        """A record a user made under the name of a curated one, saved or inside an experiment they saved, stays theirs."""
+        self.Dyn.with_user(self.alice).sudo().create({'name': 'NamedLikeACuratedModel'})
+        self.assertFalse(ingest._unmarked_row(self.env, self.Dyn.sudo(), {'name': 'NamedLikeACuratedModel'}))
+        seeded = self.Dyn.create({'name': 'MadeBeforeTheMarkers'})
+        self.assertEqual(ingest._unmarked_row(self.env, self.Dyn.sudo(), {'name': 'MadeBeforeTheMarkers'}), seeded)
+
+    def test_what_a_check_quotes_from_a_submission_is_text_on_the_reviewers_page(self):
+        _, share = self._make_model('quoted', self.alice)
+        share.validation_report = json.dumps({'passed': False, 'checks': [{'id': 'schema', 'label': 'Schema', 'ok': False, 'detail': '<img src=x onerror=alert(1)>'}]})
+        self.assertIn('&lt;img src=x onerror=alert(1)&gt;', share.validation_html)
+        self.assertNotIn('<img', share.validation_html)
 
     def test_record_rule_read_own_and_shared(self):
         _, a_priv = self._make_model('rr_a_priv', self.alice, 'draft')
