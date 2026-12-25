@@ -158,21 +158,28 @@ class TestApiHttp(HttpCase):
 
     def test_a_save_from_the_builder_makes_a_private_draft_or_nothing(self):
         self.authenticate('api_alice', 'api_alice')
-        state = {'name': 'x', 'equation': {'lhs': 'Derivative(x, t)', 'rhs': '-a*x'}}
-        derived = {'name': 'd', 'equation': {'lhs': 'd', 'rhs': '2*x'}}
-        model = {'parameters': [{'name': 'builder_only_a', 'value': 1.0, 'domain': {'lo': 0, 'hi': 2}}], 'state_variables': [state], 'derived_variables': [derived]}
+        state = {'name': 'x', 'symbol': 'x_1', 'unit': 'mV', 'coupling_variable': True, 'variable_of_interest': False, 'equation': {'lhs': 'Derivative(x, t)', 'rhs': '-a*x'}}
+        derived = {'name': 'd', 'unit': 'Hz', 'equation': {'lhs': 'd', 'rhs': '2*x'}}
+        model = {'system_type': 'discrete', 'parameters': [{'name': 'builder_only_a', 'symbol': 'alpha', 'value': 1.0, 'domain': {'lo': 0, 'hi': 2}}], 'derived_parameters': [{'name': 'b', 'unit': 'ms', 'equation': {'rhs': '2*a'}}], 'state_variables': [state], 'derived_variables': [derived], 'functions': [{'name': 'f', 'equation': {'rhs': '1/(1 + exp(-x))'}}]}
         saved = self._save(name='BuilderSaved', **model)
         self.assertTrue(saved['success'], saved)
         share = self.Share.search([('dynamics_id', '=', saved['model_id'])])
         self.assertEqual((share.owner_user_id, share.publication_state), (self.alice, 'draft'))
         stored = share.dynamics_id
         self.assertEqual((stored.parameters.domain.hi, stored.state_variables.equation.rhs, stored.state_variables.initial_value, stored.derived_variables.equation.rhs), (2, '-a*x', 0.1, '2*x'))
+        variable = stored.state_variables
+        self.assertEqual((stored.system_type.name, stored.parameters.symbol, variable.symbol, variable.unit, variable.coupling_variable, variable.variable_of_interest, stored.derived_variables.unit), ('discrete', 'alpha', 'x_1', 'mV', True, False, 'Hz'))
+        self.assertEqual((stored.derived_parameters.unit, stored.derived_parameters.equation.rhs, stored.functions.equation.rhs), ('ms', '2*a', '1/(1 + exp(-x))'))
+        self.assertEqual(len(share.part_ids), 10, 'every record made for the model is its part')
         with patch.object(type(self.Share), 'create', side_effect=ValueError('no owner could be recorded')), mute_logger('odoo.addons.tvbo.controllers.model_configurator'):
             failed = self._save(name='BuilderFailed', **model)
         self.assertFalse(failed['success'])
         self.assertFalse(self.Dyn.search([('name', '=', 'BuilderFailed')]), 'a failed save leaves no model without an owner')
         self.assertEqual(self.env['tvbo.parameter'].search_count([('name', '=', 'builder_only_a')]), 1, 'nor the parts made for it')
+        from_the_library = self.env['tvbo.function'].create({'name': 'linked_from_the_library'})
+        stored.functions += from_the_library
         self.assertEqual(self._save(name='BuilderSaved', parameters=[{'name': 'builder_only_b', 'value': 2.0}])['model_id'], saved['model_id'])
+        self.assertTrue(from_the_library.exists(), 'a record the model only linked is not deleted with the children made for it')
         stored.invalidate_recordset()
         self.assertEqual((stored.parameters.mapped('name'), len(stored.state_variables)), (['builder_only_b'], 0))
         self.assertFalse(self.env['tvbo.parameter'].search_count([('name', '=', 'builder_only_a')]), 'the parts of the model it replaced are gone')
@@ -190,8 +197,8 @@ class TestApiHttp(HttpCase):
             self.assertEqual(share.publication_state, after)
 
     def _visible(self, records, user):
-        """Those of *records* that *user* may see."""
-        return records.filtered_domain(self.Share.visibility_domain(records._name, user))
+        """Whether *user* may see any of *records*."""
+        return bool(records.filtered_domain(self.Share.with_user(user).visibility_domain(records._name)))
 
     def test_what_an_experiment_holds_is_seen_where_the_experiment_is(self):
         """A pushed experiment brings its own model, network and integrator, which have no owner record of their own."""
@@ -205,12 +212,12 @@ class TestApiHttp(HttpCase):
             share = self.Share.search([('experiment_id', '=', pushed.json()['id'])])
             model, network, integrator = share.experiment_id.dynamics, share.experiment_id.network, share.experiment_id.integration
             for part in (model, network, integrator):
-                self.assertEqual((bool(self._visible(part, owner)), bool(self._visible(part, self.bob)), bool(self._visible(part, public))), (True, False, False), part)
+                self.assertEqual((self._visible(part, owner), self._visible(part, self.bob), self._visible(part, public)), (True, False, False), part)
             self.assertNotIn('ApiNestedModel', self._get('/tvbo/models', headers={}).text)
             self.assertNotIn('ApiNestedMethod', self._get('/tvbo/api/configurator/integrators', headers={}).text)
             self.assertEqual(self._get(f'/tvbo/model/{model.id}', headers={}).status_code, 404)
             share.share_with_users(self.bob)
-            self.assertEqual((bool(self._visible(model, self.bob)), bool(self._visible(model, public))), (True, False), 'shared with one person')
+            self.assertEqual((self._visible(model, self.bob), self._visible(model, public)), (True, False), 'shared with one person')
             share.unshare_user(self.bob)
             self.assertFalse(self._visible(model, self.bob))
             share.publication_state = 'published'
@@ -218,7 +225,7 @@ class TestApiHttp(HttpCase):
             self.assertEqual(self._get(f'/tvbo/model/{model.id}', headers={}).status_code, 200)
             share.withdraw()
             self.assertFalse(self._visible(model, self.bob) or self._visible(network, public), 'withdrawn')
-            share.purge_model()
+            share.delete_elements()
             self.assertFalse(model.exists() or network.exists() or integrator.exists(), 'the parts go with the element')
 
     def test_a_name_in_a_pushed_record_links_no_draft_of_another_user(self):
@@ -245,11 +252,48 @@ class TestApiHttp(HttpCase):
         self.assertFalse(first.exists() or base.exists(), 'the replaced element goes with its part')
         self.assertTrue(again.derived_from_model.exists() and other.derived_from_model.exists())
 
+    def test_a_record_that_is_shown_shows_no_hidden_record_it_links(self):
+        """A link made while the other record was published stays, and what it leads to is shown only while the reader may see it."""
+        base = self._model('ApiWithdrawnBase', self.bob, 'published')
+        parameter = self.env['tvbo.parameter'].create({'name': 'ApiWithdrawnBaseParameter'})
+        share = self.Share.search([('dynamics_id', '=', base.id)])
+        share.hold([parameter])
+        derived = self._push_derived('ApiDerivedFromPublished', 'ApiWithdrawnBase')
+        self.assertEqual(derived.derived_from_model, base)
+        derived.parameters = parameter
+        self.authenticate('api_alice', 'api_alice')
+        paths = [path % derived.id for path in ('/api/tvbo/v1/models/%d?format=json', '/tvbo/api/configurator/dynamics/%d', '/tvbo/api/configurator/instances/Dynamics/%d', '/tvbo/api/kg/dynamics/%d', '/tvbo/model/%d')] + ['/tvbo/api/configurator/dynamics']
+
+        def naming_the_base():
+            return [path for path in paths if 'ApiWithdrawnBase' in self._get(path).text]
+
+        shown = naming_the_base()
+        share.withdraw()
+        self.assertEqual((shown, naming_the_base()), (paths, []))
+        self.assertEqual(self._get('/tvbo/api/kg/dynamics/%d' % derived.id).json()['parameters'], [], 'not even the IDs of what is hidden')
+
+    def test_a_link_is_not_followed_to_or_through_a_hidden_record(self):
+        """The builder's network list names no atlas its reader may not see, and the Knowledge Graph draws no path through a hidden parcellation."""
+        hidden_atlas, atlas = self.env['tvbo.brain_atlas'].create([{'name': 'ApiHiddenAtlas'}, {'name': 'ApiAtlasBehind'}])
+        self.env['tvbo.parcellation'].create({'label': 'ApiParcellationOfHidden', 'atlas': hidden_atlas.id})
+        between = self.env['tvbo.parcellation'].create({'label': 'ApiParcellationBetween', 'atlas': atlas.id})
+        self.env['tvbo.network'].create({'label': 'ApiNetworkThrough', 'parcellation': between.id})
+        share = self.Share.search([('dynamics_id', '=', self._model('ApiHolder', self.bob, 'published').id)])
+        share.hold([hidden_atlas, between])
+
+        def named():
+            behind = next(item for item in self._get('/tvbo/api/kg/data?entity=atlas').json() if item['id'] == atlas.id)
+            return 'ApiHiddenAtlas' in self._get('/tvbo/api/configurator/networks').text, 'network' in behind['used_by']
+
+        shown = named()
+        share.withdraw()
+        self.assertEqual((shown, named()), ((True, True), (False, False)))
+
     def test_the_parts_of_a_model_saved_from_the_builder_are_seen_where_the_model_is(self):
         self.authenticate('api_alice', 'api_alice')
         saved = self._save(name='BuilderHolder', parameters=[{'name': 'builder_held_a', 'value': 1.0}])
         parameter = self.Dyn.browse(saved['model_id']).parameters
-        self.assertEqual((bool(self._visible(parameter, self.alice)), bool(self._visible(parameter, self.bob))), (True, False))
+        self.assertEqual((self._visible(parameter, self.alice), self._visible(parameter, self.bob)), (True, False))
         self._save(name='BuilderHolder', parameters=[{'name': 'builder_held_b', 'value': 2.0}])
         self.assertFalse(self._visible(self.Dyn.browse(saved['model_id']).parameters, self.bob))
         self.assertEqual(len(self.Share.search([('dynamics_id', '=', saved['model_id'])]).part_ids), 1, 'the replaced parameter is no longer recorded')

@@ -13,9 +13,10 @@ from rdflib.namespace import OWL, SKOS
 from ..models import ingest
 from ..record_code import refuses_code_in_records
 from .assets import json_payload
-from .building_blocks_api import readable_record, validate_experiment, validate_instance
+from .building_blocks_api import validate_experiment, validate_instance
 from .kg_api import _KG_ENTITY_CONFIG, _KG_TYPE_BY_MODEL, KnowledgeGraphAPI
 from .model_configurator import file_download, yaml_attachment
+from .visibility import visible_record
 
 CODE_FORMATS = {"numpy": ("NumPy", ".py"), "jax": ("JAX", ".py"), "tvb": ("TVB", ".py"), "julia": ("Julia", ".jl"), "neuroml": ("NeuroML", ".xml")}
 """The code tvbo writes for a model, by its format name: the label the Download menu shows and the file's suffix."""
@@ -117,7 +118,7 @@ class CardPages(http.Controller):
     def card_yaml(self, entity_type, record_id, **kw):
         """One knowledge-graph record as the YAML file tvbo loads (``Dynamics.from_file`` and the like), checked against the schema; 404 for a record the user may not see, 422 with the schema's errors for one that does not satisfy it."""
         model_name = _KG_ENTITY_CONFIG.get(entity_type, {}).get("model")
-        record = model_name and readable_record(model_name, record_id)
+        record = model_name and visible_record(model_name, record_id)
         if not record:
             return request.not_found()
         if model_name == "tvbo.simulation_experiment":
@@ -134,7 +135,7 @@ class CardPages(http.Controller):
         if code_format not in code_formats(entity_type):
             return request.not_found()
         model_name = _KG_ENTITY_CONFIG[entity_type]["model"]
-        record = readable_record(model_name, record_id)
+        record = visible_record(model_name, record_id)
         if not record:
             return request.not_found()
         obj, errors = validate_instance(schema_class(model_name), record_id)

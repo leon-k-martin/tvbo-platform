@@ -26,17 +26,25 @@
         <field name="implied_ids" eval="[(4, ref('group_tvbo_reviewer'))]"/>
     </record>
 
-    <!-- Access for the platform-only sharing model. Kept in XML (not the generated ir.model.access.csv) so regenerating the schema models does not wipe it. App flows reach this model through sudo controllers (which bypass record rules); the record rules below still scope EVERY non-superuser (internal users included) to their own + shared rows. -->
+    <!-- Access for the platform-only sharing model. Kept in XML (not the generated ir.model.access.csv) so regenerating the schema models does not wipe it. Staff and portal users save, share and submit through the controllers, which check ownership and act as superuser. On their own they only read: a row they could write or create would let them publish without review or claim a record that is not theirs. -->
     <record id="access_tvbo_model_share_user" model="ir.model.access">
         <field name="name">tvbo.model_share user</field>
         <field name="model_id" ref="model_tvbo_model_share"/>
         <field name="group_id" ref="base.group_user"/>
         <field name="perm_read" eval="1"/>
-        <field name="perm_write" eval="1"/>
-        <field name="perm_create" eval="1"/>
-        <field name="perm_unlink" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
+        <field name="perm_unlink" eval="0"/>
     </record>
-    <!-- Portal users save, share and submit through the controllers, which check ownership and act as superuser. On their own they only read: a row they could write would let them publish without review or claim another record. -->
+    <record id="access_tvbo_model_share_reviewer" model="ir.model.access">
+        <field name="name">tvbo.model_share reviewer</field>
+        <field name="model_id" ref="model_tvbo_model_share"/>
+        <field name="group_id" ref="group_tvbo_reviewer"/>
+        <field name="perm_read" eval="1"/>
+        <field name="perm_write" eval="1"/>
+        <field name="perm_create" eval="0"/>
+        <field name="perm_unlink" eval="0"/>
+    </record>
     <record id="access_tvbo_model_share_portal" model="ir.model.access">
         <field name="name">tvbo.model_share portal</field>
         <field name="model_id" ref="model_tvbo_model_share"/>
@@ -58,46 +66,33 @@
         <field name="perm_unlink" eval="0"/>
     </record>
 
-    <!-- Record rules for the sharing data itself: portal users and staff read their own rows and the shared ones, and staff modify only their own. Whether a private model is visible is decided in the controllers, since tvbo.dynamics carries no platform fields. -->
+    <!-- Record rules for the sharing data itself: portal users and staff read their own rows and those shared with them. Whether a private model is visible is decided in the controllers, since tvbo.dynamics carries no platform fields. -->
     <record id="rule_model_share_read" model="ir.rule">
-        <field name="name">model_share: read own and shared</field>
+        <field name="name">model_share: read own and shared with the user</field>
         <field name="model_id" ref="model_tvbo_model_share"/>
-        <field name="domain_force">['|', ('owner_user_id', '=', user.id), ('visibility', '=', 'shared')]</field>
+        <field name="domain_force">['|', ('owner_user_id', '=', user.id), ('shared_user_ids', 'in', user.id)]</field>
         <field name="perm_read" eval="1"/>
         <field name="perm_write" eval="0"/>
         <field name="perm_create" eval="0"/>
         <field name="perm_unlink" eval="0"/>
         <field name="groups" eval="[(4, ref('base.group_user')), (4, ref('base.group_portal'))]"/>
     </record>
-    <record id="rule_model_share_write_own" model="ir.rule">
-        <field name="name">model_share: modify only own</field>
-        <field name="model_id" ref="model_tvbo_model_share"/>
-        <field name="domain_force">[('owner_user_id', '=', user.id)]</field>
-        <field name="perm_read" eval="0"/>
-        <field name="perm_write" eval="1"/>
-        <field name="perm_create" eval="1"/>
-        <field name="perm_unlink" eval="1"/>
-        <field name="groups" eval="[(6, 0, [ref('base.group_user')])]"/>
-    </record>
-
-    <!-- Reviewers additionally see EVERY submission and may decide on the ones
-         in the review pipeline. Combined (OR) with the owner rules above, so a
-         reviewer sees their own drafts plus all others' review requests. -->
-    <record id="rule_model_share_reviewer_read" model="ir.rule">
-        <field name="name">model_share: reviewers read all</field>
+    <!-- Reviewers read the rows of the elements they may see, those in review and the published ones, and write their note on them (ModelShare.write); administrators read every row. -->
+    <record id="rule_model_share_administrator" model="ir.rule">
+        <field name="name">model_share: administrators read all</field>
         <field name="model_id" ref="model_tvbo_model_share"/>
         <field name="domain_force">[(1, '=', 1)]</field>
         <field name="perm_read" eval="1"/>
         <field name="perm_write" eval="0"/>
         <field name="perm_create" eval="0"/>
         <field name="perm_unlink" eval="0"/>
-        <field name="groups" eval="[(4, ref('group_tvbo_reviewer'))]"/>
+        <field name="groups" eval="[(4, ref('base.group_system'))]"/>
     </record>
-    <record id="rule_model_share_reviewer_decide" model="ir.rule">
-        <field name="name">model_share: reviewers decide on submissions</field>
+    <record id="rule_model_share_reviewer" model="ir.rule">
+        <field name="name">model_share: reviewers read what is in review or published</field>
         <field name="model_id" ref="model_tvbo_model_share"/>
-        <field name="domain_force">[('publication_state', '!=', 'draft')]</field>
-        <field name="perm_read" eval="0"/>
+        <field name="domain_force">[('publication_state', 'in', ('in_review', 'published'))]</field>
+        <field name="perm_read" eval="1"/>
         <field name="perm_write" eval="1"/>
         <field name="perm_create" eval="0"/>
         <field name="perm_unlink" eval="0"/>
@@ -125,16 +120,7 @@
         <field name="perm_create" eval="0"/>
         <field name="perm_unlink" eval="0"/>
     </record>
-    <record id="access_tvbo_publication_review_reviewer" model="ir.model.access">
-        <field name="name">tvbo.publication_review reviewer</field>
-        <field name="model_id" ref="model_tvbo_publication_review"/>
-        <field name="group_id" ref="group_tvbo_reviewer"/>
-        <field name="perm_read" eval="1"/>
-        <field name="perm_write" eval="1"/>
-        <field name="perm_create" eval="1"/>
-        <field name="perm_unlink" eval="0"/>
-    </record>
-    <!-- Owners see the history of their own submissions; reviewers see all. -->
+    <!-- Owners see the history of their own elements, reviewers that of what is in review or published, administrators all of it. Rows are written by the workflow, as superuser. -->
     <record id="rule_publication_review_own" model="ir.rule">
         <field name="name">publication_review: own submissions</field>
         <field name="model_id" ref="model_tvbo_publication_review"/>
@@ -145,13 +131,23 @@
         <field name="perm_unlink" eval="0"/>
         <field name="groups" eval="[(4, ref('base.group_user')), (4, ref('base.group_portal'))]"/>
     </record>
-    <record id="rule_publication_review_reviewer" model="ir.rule">
-        <field name="name">publication_review: reviewers read all</field>
+    <record id="rule_publication_review_administrator" model="ir.rule">
+        <field name="name">publication_review: administrators read all</field>
         <field name="model_id" ref="model_tvbo_publication_review"/>
         <field name="domain_force">[(1, '=', 1)]</field>
         <field name="perm_read" eval="1"/>
-        <field name="perm_write" eval="1"/>
-        <field name="perm_create" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
+        <field name="perm_unlink" eval="0"/>
+        <field name="groups" eval="[(4, ref('base.group_system'))]"/>
+    </record>
+    <record id="rule_publication_review_reviewer" model="ir.rule">
+        <field name="name">publication_review: reviewers read what is in review or published</field>
+        <field name="model_id" ref="model_tvbo_publication_review"/>
+        <field name="domain_force">[('share_id.publication_state', 'in', ('in_review', 'published'))]</field>
+        <field name="perm_read" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
         <field name="perm_unlink" eval="0"/>
         <field name="groups" eval="[(4, ref('group_tvbo_reviewer'))]"/>
     </record>
@@ -182,32 +178,20 @@
         <field name="groups" eval="[(4, ref('base.group_user')), (4, ref('base.group_portal'))]"/>
     </record>
 
-    <!-- Literature on studies follows the generated knowledge-graph models: staff read it, reviewers curate it. -->
-    <record id="access_tvbo_mesh_term_user" model="ir.model.access">
-        <field name="name">tvbo.mesh_term user</field>
+    <!-- Literature on studies follows the generated knowledge-graph models: administrators alone reach it in the backend. -->
+    <record id="access_tvbo_mesh_term_administrator" model="ir.model.access">
+        <field name="name">tvbo.mesh_term administrator</field>
         <field name="model_id" ref="model_tvbo_mesh_term"/>
-        <field name="group_id" ref="base.group_user"/>
-        <field name="perm_read" eval="1"/>
-    </record>
-    <record id="access_tvbo_mesh_term_reviewer" model="ir.model.access">
-        <field name="name">tvbo.mesh_term reviewer</field>
-        <field name="model_id" ref="model_tvbo_mesh_term"/>
-        <field name="group_id" ref="group_tvbo_reviewer"/>
+        <field name="group_id" ref="base.group_system"/>
         <field name="perm_read" eval="1"/>
         <field name="perm_write" eval="1"/>
         <field name="perm_create" eval="1"/>
         <field name="perm_unlink" eval="1"/>
     </record>
-    <record id="access_tvbo_literature_reference_user" model="ir.model.access">
-        <field name="name">tvbo.literature_reference user</field>
+    <record id="access_tvbo_literature_reference_administrator" model="ir.model.access">
+        <field name="name">tvbo.literature_reference administrator</field>
         <field name="model_id" ref="model_tvbo_literature_reference"/>
-        <field name="group_id" ref="base.group_user"/>
-        <field name="perm_read" eval="1"/>
-    </record>
-    <record id="access_tvbo_literature_reference_reviewer" model="ir.model.access">
-        <field name="name">tvbo.literature_reference reviewer</field>
-        <field name="model_id" ref="model_tvbo_literature_reference"/>
-        <field name="group_id" ref="group_tvbo_reviewer"/>
+        <field name="group_id" ref="base.group_system"/>
         <field name="perm_read" eval="1"/>
         <field name="perm_write" eval="1"/>
         <field name="perm_create" eval="1"/>

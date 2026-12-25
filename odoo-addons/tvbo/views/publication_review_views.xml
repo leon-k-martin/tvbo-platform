@@ -69,7 +69,13 @@
                             confirm="Approve this submission and publish it to the community?"/>
                     <button name="button_reject" type="object" string="Request changes"
                             invisible="publication_state != 'in_review'"/>
-                    <button name="button_revalidate" type="object" string="Re-run validation"/>
+                    <button name="button_reject" type="object" string="Withdraw from publication"
+                            invisible="publication_state != 'published'"
+                            confirm="Take this element off the public site and send it back to its owner with your note?"/>
+                    <button name="button_revalidate" type="object" string="Re-run validation"
+                            invisible="publication_state != 'in_review'"/>
+                    <button name="button_open" type="object" string="Open on the website"
+                            invisible="publication_state not in ('in_review', 'published')"/>
                     <field name="publication_state" widget="statusbar"
                            statusbar_visible="draft,in_review,published"/>
                 </header>
@@ -81,9 +87,6 @@
                         <group string="Submission">
                             <field name="element_kind" readonly="1"/>
                             <field name="owner_user_id" readonly="1"/>
-                            <field name="dynamics_id" readonly="1" invisible="not dynamics_id"/>
-                            <field name="experiment_id" readonly="1" invisible="not experiment_id"/>
-                            <field name="study_id" readonly="1" invisible="not study_id"/>
                             <field name="access_scope" readonly="1"/>
                         </group>
                         <group string="Status">
@@ -100,7 +103,7 @@
                         </page>
                         <page string="Reviewer decision">
                             <field name="review_decision_note"
-                                   placeholder="Feedback sent to the owner. Required when requesting changes…"/>
+                                   placeholder="Feedback sent to the owner. Required when requesting changes or withdrawing from publication…"/>
                         </page>
                         <page string="Shared with (peer-to-peer)">
                             <field name="shared_user_ids" widget="many2many_tags" readonly="1"/>

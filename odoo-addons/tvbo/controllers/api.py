@@ -18,7 +18,7 @@ import json
 import logging
 
 from .assets import json_payload
-from .building_blocks_api import readable_record, visible_records
+from .visibility import visible_record, visible_records
 
 from odoo import http
 from odoo.http import request
@@ -26,12 +26,14 @@ from odoo.http import request
 _logger = logging.getLogger(__name__)
 
 
-def _auth_user():
-    """Resolve the user from an ``Authorization: Bearer <key>`` header, or None."""
+def _act_as_key_user():
+    """The user of the key in an ``Authorization: Bearer <key>`` header, as whom the request then acts, or None."""
     auth = request.httprequest.headers.get('Authorization', '')
     if not auth.startswith('Bearer '):
         return None
     user = request.env['tvbo.api_key'].sudo().verify(auth[7:].strip())
+    if user:
+        request.update_env(user=user.id)
     return user or None
 
 
@@ -63,12 +65,12 @@ class TVBOApi(http.Controller):
     @http.route('/api/tvbo/v1/models', type='http', auth='public',
                 methods=['GET', 'POST'], csrf=False)
     def models(self, **kw):
-        user = _auth_user()
+        user = _act_as_key_user()
         if not user:
             return self._unauthorized()
         if request.httprequest.method == 'POST':
-            return self._push('Dynamics', 'tvbo.dynamics', 'dynamics_id', user)
-        shares = self._shares().search([('dynamics_id', '!=', False), *self._shares().seen_by(user)])
+            return self._push('Dynamics', 'tvbo.dynamics', 'dynamics_id')
+        shares = self._shares().search([('dynamics_id', '!=', False), *self._shares().visible_shares_domain()])
         items = [{
             'id': s.dynamics_id.id,
             'name': s.dynamics_id.name,
@@ -85,10 +87,10 @@ class TVBOApi(http.Controller):
     @http.route('/api/tvbo/v1/models/<int:model_id>', type='http', auth='public',
                 methods=['GET'], csrf=False)
     def model_detail(self, model_id, format='yaml', **kw):
-        user = _auth_user()
+        user = _act_as_key_user()
         if not user:
             return self._unauthorized()
-        if not readable_record('tvbo.dynamics', model_id, user):
+        if not visible_record('tvbo.dynamics', model_id):
             return self._resp({'error': 'not_found'}, status=404)
         from .building_blocks_api import validate_instance
         obj, errors = validate_instance('Dynamics', model_id)
@@ -102,13 +104,12 @@ class TVBOApi(http.Controller):
     @http.route('/api/tvbo/v1/experiments', type='http', auth='public',
                 methods=['GET', 'POST'], csrf=False)
     def experiments(self, **kw):
-        user = _auth_user()
+        user = _act_as_key_user()
         if not user:
             return self._unauthorized()
         if request.httprequest.method == 'POST':
-            return self._push('SimulationExperiment', 'tvbo.simulation_experiment',
-                              'experiment_id', user)
-        exps = visible_records('tvbo.simulation_experiment', user=user)
+            return self._push('SimulationExperiment', 'tvbo.simulation_experiment', 'experiment_id')
+        exps = visible_records('tvbo.simulation_experiment')
         # Experiments are identified by ``label`` (the model has no ``name`` field).
         items = [{
             'id': e.id, 'label': e.label, 'description': e.description,
@@ -118,10 +119,10 @@ class TVBOApi(http.Controller):
     @http.route('/api/tvbo/v1/experiments/<int:experiment_id>', type='http',
                 auth='public', methods=['GET'], csrf=False)
     def experiment_detail(self, experiment_id, format='yaml', **kw):
-        user = _auth_user()
+        user = _act_as_key_user()
         if not user:
             return self._unauthorized()
-        if not readable_record('tvbo.simulation_experiment', experiment_id, user):
+        if not visible_record('tvbo.simulation_experiment', experiment_id):
             return self._resp({'error': 'not_found'}, status=404)
         from .building_blocks_api import validate_experiment
         obj, errors = validate_experiment(experiment_id)
@@ -141,7 +142,9 @@ class TVBOApi(http.Controller):
     # ------------------------------------------------------------------ #
     # Push (save from Python)
     # ------------------------------------------------------------------ #
-    def _push(self, class_name, model_name, share_field, user):
+    def _push(self, class_name, model_name, share_field):
+        """Save the pushed record as an element of the request's user, in place of their element of the same name."""
+        user = request.env.user
         from ..models import pydantic_loader
         from ..models.ingest import MADE, _create_record
 
@@ -182,12 +185,12 @@ class TVBOApi(http.Controller):
         stale = owned.filtered(
             lambda s: name and s.target[s.target._rec_name] == name)
 
-        # One savepoint for the purge of the user's element of that name, the new record and its share: a push that fails keeps the old element, and leaves neither parts without an element nor an element without an owner, which would be public.
+        # One savepoint for deleting the user's element of that name, the new record and its share: a push that fails keeps the old element and leaves nothing of the new one.
         try:
             with request.env.cr.savepoint():
-                stale.purge_model()
+                stale.delete_elements()
                 made = {MADE: []}
-                rec_id = _create_record(request.env(user=user.id), model_name, data, made)  # as the key's user, so a name in it links what that user may link
+                rec_id = _create_record(request.env, model_name, data, made)
                 if not rec_id:
                     raise ValueError('record could not be created')
                 share = self._shares().create({

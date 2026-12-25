@@ -5,10 +5,9 @@ from odoo.http import request
 import logging
 
 from .assets import json_payload
-from ..models.model_sharing import delete_each
 from ..record_code import TVBO, own_code
-from .building_blocks_api import SCHEMA_MODELS, readable_record, visible_records
 from .ui import available
+from .visibility import read_visible, visible_record, visible_records
 
 _logger = logging.getLogger(__name__)
 
@@ -48,21 +47,12 @@ class ModelConfiguratorController(http.Controller):
         """Helper to create JSON response"""
         return json_payload(data)
 
-    def _serialize_records(self, records, fields=None):
-        """Generic serializer using Odoo's read() method"""
-        if not records:
-            return []
-        if fields:
-            return records.read(fields)
-        # Default: read all fields
-        return records.read()
-
     @http.route('/tvbo/api/configurator/experiments', type='http', auth='public', methods=['GET'], csrf=False)
     def api_experiments(self, **kwargs):
         """List the simulation experiments the caller may see: the curated ones, the published ones, their own and those shared with them."""
         try:
             records = visible_records('tvbo.simulation_experiment')
-            data = records.read()
+            data = read_visible(records)
             return self._json_response({'success': True, 'data': data})
         except Exception as e:
             _logger.error(f"Error in api_experiments: {e}", exc_info=True)
@@ -73,7 +63,7 @@ class ModelConfiguratorController(http.Controller):
         """Get all dynamics models the caller may see."""
         try:
             records = visible_records('tvbo.dynamics')
-            data = records.read()
+            data = read_visible(records)
             return self._json_response({'success': True, 'data': data})
         except Exception as e:
             _logger.error(f"Error in api_dynamics: {e}", exc_info=True)
@@ -88,7 +78,7 @@ class ModelConfiguratorController(http.Controller):
         all Many2one/Many2many relations without manual field unpacking.
         """
         try:
-            dyn = readable_record('tvbo.dynamics', dynamics_id)
+            dyn = visible_record('tvbo.dynamics', dynamics_id)
             if not dyn:
                 return self._json_response({'success': False, 'error': 'Not found'})
             
@@ -105,7 +95,7 @@ class ModelConfiguratorController(http.Controller):
         """Get all integrators"""
         try:
             records = visible_records('tvbo.integrator')
-            data = records.read()
+            data = read_visible(records)
             return self._json_response({'success': True, 'data': data})
         except Exception as e:
             _logger.error(f"Error in api_integrators: {e}", exc_info=True)
@@ -116,7 +106,7 @@ class ModelConfiguratorController(http.Controller):
         """Get all coupling functions"""
         try:
             records = visible_records('tvbo.coupling')
-            data = records.read()
+            data = read_visible(records)
             return self._json_response({'success': True, 'data': data})
         except Exception as e:
             _logger.error(f"Error in api_couplings: {e}", exc_info=True)
@@ -128,12 +118,11 @@ class ModelConfiguratorController(http.Controller):
         as Many2one targets (used to populate the Network panel selectors)."""
         try:
             records = visible_records('tvbo.network')
-            data = records.read()
+            data = read_visible(records)
 
             tractograms = visible_records('tvbo.tractogram').read(
                 ['id', 'name', 'label', 'description'])
-            parcellations = visible_records('tvbo.parcellation').read(
-                ['id', 'label', 'atlas'])
+            parcellations = read_visible(visible_records('tvbo.parcellation'), ['id', 'label', 'atlas'])
 
             return self._json_response({
                 'success': True,
@@ -152,7 +141,7 @@ class ModelConfiguratorController(http.Controller):
         existing frontend)."""
         try:
             records = visible_records('tvbo.observation')
-            data = records.read()
+            data = read_visible(records)
             return self._json_response({'success': True, 'data': data})
         except Exception as e:
             _logger.error(f"Error in api_monitors: {e}", exc_info=True)
@@ -167,7 +156,7 @@ class ModelConfiguratorController(http.Controller):
         all Many2one/Many2many relations without manual field unpacking.
         """
         try:
-            exp = readable_record('tvbo.simulation_experiment', experiment_id)
+            exp = visible_record('tvbo.simulation_experiment', experiment_id)
             if not exp:
                 return self._json_response({'success': False, 'error': 'Experiment not found'})
 
@@ -182,25 +171,22 @@ class ModelConfiguratorController(http.Controller):
     def _resolve_record_deep(self, record, depth=3):
         """Resolve ``record`` to a dict whose schema relations are expanded as nested dicts, ``depth`` levels deep.
 
-        Relations to models outside ``SCHEMA_MODELS`` (users, platform and HR records) are dropped, so these public sudo routes never walk out of the schema.
+        Relations to models outside ``SCHEMA_MODELS`` (users, platform and HR records) are dropped, so these public sudo routes never walk out of the schema, and so are linked records the caller may not see (``read_visible``).
         """
-        if not record or depth <= 0:
-            return None
-        data = record.read()[0]
-        for field_name, field_obj in record._fields.items():
-            if not field_obj.relational:
-                continue
-            if field_obj.comodel_name not in SCHEMA_MODELS:
-                data.pop(field_name, None)
-                continue
-            value = record[field_name]
-            if not value:
-                continue
-            if field_obj.type == 'many2one':
-                data[field_name] = self._resolve_record_deep(value, depth - 1)
-            elif field_obj.type in ('many2many', 'one2many'):
-                data[field_name] = [self._resolve_record_deep(r, depth - 1) for r in value]
-        return data
+        hidden_ids = request.env['tvbo.model_share'].hidden_ids()
+
+        def resolve(record, depth):
+            if not record or depth <= 0:
+                return None
+            [data] = read_visible(record, hidden_ids=hidden_ids)
+            for name, value in data.items():
+                field = record._fields[name]
+                if field.relational and value:
+                    linked = record.env[field.comodel_name].browse(value[0] if field.type == 'many2one' else value)
+                    data[name] = resolve(linked, depth - 1) if field.type == 'many2one' else [resolve(one, depth - 1) for one in linked]
+            return data
+
+        return resolve(record, depth)
 
     @http.route('/tvbo/api/configurator/experiment/<int:experiment_id>/yaml', type='http', auth='public', methods=['GET'], csrf=False)
     def api_experiment_yaml(self, experiment_id, **kwargs):
@@ -211,7 +197,7 @@ class ModelConfiguratorController(http.Controller):
         try:
             from .building_blocks_api import validate_experiment
 
-            exp = readable_record('tvbo.simulation_experiment', experiment_id)
+            exp = visible_record('tvbo.simulation_experiment', experiment_id)
             if not exp:
                 return self._json_response({'success': False, 'error': 'Experiment not found'})
 
@@ -258,7 +244,7 @@ class ModelConfiguratorController(http.Controller):
             from tvbo.classes.network import Network
             from .building_blocks_api import validate_experiment
 
-            exp_rec = readable_record('tvbo.simulation_experiment', experiment_id)
+            exp_rec = visible_record('tvbo.simulation_experiment', experiment_id)
             if not exp_rec:  # another user's draft answers 404 like a missing one
                 return _err(404, {'success': False, 'error': 'Experiment not found'})
 
@@ -366,7 +352,7 @@ class ModelConfiguratorController(http.Controller):
             }
 
     def _save_model(self, data):
-        """Store *data*, the builder's model, and answer what the builder shows. A model of that name the user owns is updated in place and keeps its coupling inputs, which the builder does not send; any other is new, with a private draft as its ownership record."""
+        """Store *data*, the builder's model, and answer what the builder shows. A model of that name the user owns is updated in place: the children recorded as its parts are replaced, and it keeps its coupling inputs, which the builder does not send. Any other is new, with a private draft as its ownership record."""
         def given(source, *slots):
             return {slot: source[slot] for slot in slots if slot in source}
 
@@ -385,9 +371,12 @@ class ModelConfiguratorController(http.Controller):
             'label': data.get('label') or data.get('name'),
             'description': data.get('description', ''),
             'number_of_modes': data.get('number_of_modes', 1),
-            'parameters': parts('parameters', 'name', 'value', 'unit', 'description', domain=domain),
-            'state_variables': parts('state_variables', 'name', 'description', 'initial_value', unless_given={'initial_value': 0.1}, equation=equation, domain=domain),
-            'derived_variables': parts('derived_variables', 'name', 'description', equation=equation),
+            'system_type': request.env['tvbo.system_type'].sudo().search([('name', '=', data.get('system_type'))], limit=1).id,
+            'parameters': parts('parameters', 'name', 'symbol', 'value', 'unit', 'description', domain=domain),
+            'derived_parameters': parts('derived_parameters', 'name', 'unit', 'description', equation=equation),
+            'state_variables': parts('state_variables', 'name', 'symbol', 'unit', 'description', 'initial_value', 'variable_of_interest', 'coupling_variable', unless_given={'initial_value': 0.1}, equation=equation, domain=domain),
+            'derived_variables': parts('derived_variables', 'name', 'unit', 'description', equation=equation),
+            'functions': parts('functions', 'name', 'description', equation=equation),
         }
         owner_id = request.env.user.id
         Share = request.env['tvbo.model_share'].sudo()
@@ -395,9 +384,11 @@ class ModelConfiguratorController(http.Controller):
         updated = bool(share)
         if updated:
             dynamics = share.dynamics_id
-            stale_children = dynamics._saved_model_children()
+            held = share.held()
+            stale_children = [children.filtered(lambda child: child in held) for children in dynamics._saved_model_children()]
             dynamics.write(values)
-            delete_each(stale_children)
+            for records in stale_children:
+                records.unlink()
             share.part_ids.gone().unlink()
             share.content_changed()
         else:

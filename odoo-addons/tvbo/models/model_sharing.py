@@ -19,30 +19,26 @@ small state machine before it becomes visible to the community:
                  approve│      │reject
                         ▼      ▼
                    published   changes_requested ──revise & resubmit──▶ …
+                        │          ▲
+                        └─send back┘
 
 - **Technical validation** (``run_technical_validation``) runs automatically on
   submit — schema validity, metadata completeness, reference integrity and a
   best-effort runnable smoke-test. It must pass before a human ever sees it.
-- **Peer review** is done by internal staff in ``group_tvbo_reviewer``. A single
-  reviewer's approval publishes the element; a rejection returns it to the owner
-  with a note. Every transition is written to ``tvbo.publication_review`` for an
-  auditable trail.
+- **Peer review** is done by internal staff in ``group_tvbo_reviewer``. A single reviewer's approval publishes the element; a rejection returns it to the owner with a note, and so does sending back an element that is published, which takes it off the public site. Every transition is written to ``tvbo.publication_review`` for an auditable trail.
 
-The public-visibility outcome is exposed through the legacy ``visibility`` field
-(``shared`` iff ``published``) so the community gallery, the unified Knowledge
-Graph and the REST API — all of which key off ``visibility`` — keep working
-unchanged. ``visibility`` is now *computed* from ``publication_state``: the state
-machine is the single source of truth.
+The state machine is the single source of truth: what a user may see follows from ``publication_state``, the owner and the collaborators (``hidden_ids``). The legacy ``visibility`` field (``shared`` iff ``published``) is computed from the state and only reported by the REST API.
 """
+import functools
 import json
 import logging
 
 from markupsafe import Markup
-from odoo import _, api, fields, models
-from odoo.exceptions import UserError, ValidationError
+from odoo import SUPERUSER_ID, _, api, fields, models
+from odoo.exceptions import AccessError, UserError, ValidationError
 
 from ..record_code import own_code, refuses_code_in_records
-from .ingest import markers
+from .ingest import SCHEMA_MODELS, markers
 
 _logger = logging.getLogger(__name__)
 
@@ -56,12 +52,14 @@ PUBLICATION_STATES = [
 
 REVIEWER_GROUP = 'tvbo.group_tvbo_reviewer'
 
-# A share targets exactly one saved element; these are the supported kinds.
+# A share targets exactly one saved element; these are the supported kinds, a kind that may contain another after it.
 _TARGET_FIELDS = {
     'dynamics_id': ('tvbo.dynamics', 'Dynamics', 'model'),
     'experiment_id': ('tvbo.simulation_experiment', 'SimulationExperiment', 'experiment'),
     'study_id': ('tvbo.study', 'Study', 'study'),
 }
+_LIBRARY = '__tvbo_library__'
+"""Namespace of the external IDs that mark a record a reviewer added to the library (:meth:`ModelShare.curate`). It is no addon, so an upgrade never prunes these rows, and Odoo drops each with its record."""
 
 
 def _share_field(model_name):
@@ -82,20 +80,20 @@ class ModelShare(models.Model):
     # target without clashing across the three columns.
     # ------------------------------------------------------------------ #
     dynamics_id = fields.Many2one(
-        'tvbo.dynamics', string='Model', ondelete='cascade', index=True,
-        help='The saved model this record describes.')
+        'tvbo.dynamics', string='Model', ondelete='cascade', index=True, groups='base.group_system',
+        help='The saved model this record describes. Read by the platform and by administrators: the field would give its reader the name of the element.')
     experiment_id = fields.Many2one(
-        'tvbo.simulation_experiment', string='Experiment', ondelete='cascade', index=True,
+        'tvbo.simulation_experiment', string='Experiment', ondelete='cascade', index=True, groups='base.group_system',
         help='The saved experiment this record describes.')
     study_id = fields.Many2one(
-        'tvbo.study', string='Study', ondelete='cascade', index=True,
+        'tvbo.study', string='Study', ondelete='cascade', index=True, groups='base.group_system',
         help='The saved study this record describes.')
 
     part_ids = fields.One2many('tvbo.share_part', 'share_id', groups='base.group_system')
     owner_user_id = fields.Many2one(
-        'res.users', string='Owner', required=True, ondelete='cascade', index=True,
+        'res.users', string='Owner', ondelete='set null', index=True,
         default=lambda self: self.env.user.id,
-        help='User who saved the element.')
+        help='User who saved the element; empty once that user was deleted. Only a published element outlives its owner.')
 
     # ------------------------------------------------------------------ #
     # Peer-to-peer sharing (distinct from publishing).
@@ -210,15 +208,21 @@ class ModelShare(models.Model):
     @api.depends('dynamics_id', 'experiment_id', 'study_id')
     def _compute_element_kind(self):
         for share in self:
-            share.element_kind = next(
-                (kind for fname, (_m, _c, kind) in _TARGET_FIELDS.items() if share[fname]),
-                False)
+            share.element_kind = share._target_meta()[2]
 
     @api.depends('dynamics_id', 'experiment_id', 'study_id', 'publication_state')
+    @api.depends_context('uid')
     def _compute_display_name(self):
+        """The element's name and state. The name is given to a reader who may see the element and to administrators: chatter and the form read this field as the platform, also for a reader who may not read the row."""
+        hidden_ids, administrator = self.hidden_ids(), self.env.user._is_system()
         for share in self:
             target = share.target
-            label = (target.display_name if target else _('(empty)')) or _('(unnamed)')
+            if not target:
+                label = _('(empty)')
+            elif administrator or target.id not in hidden_ids(target._name):
+                label = target.display_name or _('(unnamed)')
+            else:
+                label = _('(private)')
             state = dict(PUBLICATION_STATES).get(share.publication_state, '')
             share.display_name = '%s — %s' % (label, state)
 
@@ -240,27 +244,21 @@ class ModelShare(models.Model):
     # ------------------------------------------------------------------ #
     # Target helpers
     # ------------------------------------------------------------------ #
-    @property
-    def res_model(self):
+    def _target_field(self):
+        """The name of the field that holds this share's element, None without one. It is read as the platform, as the element is: only administrators reach either in the backend, and who may see an element is settled before its sharing entry is used."""
         self.ensure_one()
-        return next((m for fname, (m, _c, _k) in _TARGET_FIELDS.items() if self[fname]), False)
+        share = self.sudo()
+        return next((fname for fname in _TARGET_FIELDS if share[fname]), None)
 
     @property
     def target(self):
         """The shared record itself (a dynamics, experiment or study)."""
-        self.ensure_one()
-        for fname in _TARGET_FIELDS:
-            if self[fname]:
-                return self[fname]
-        return self.env['tvbo.dynamics']
+        fname = self._target_field()
+        return self.sudo()[fname] if fname else self.env['tvbo.dynamics']
 
     def _target_meta(self):
         """(odoo_model, pydantic_class, kind) for the current target."""
-        self.ensure_one()
-        for fname, meta in _TARGET_FIELDS.items():
-            if self[fname]:
-                return meta
-        return (False, False, False)
+        return _TARGET_FIELDS.get(self._target_field(), (False, False, False))
 
     # ------------------------------------------------------------------ #
     # Access resolution — the single rule every read path should use.
@@ -271,18 +269,74 @@ class ModelShare(models.Model):
         self.ensure_one()
         self.env['tvbo.share_part'].sudo().create([{'share_id': self.id, 'res_model': record._name, 'res_id': record.id} for records in made for record in records if record != self.target])
 
-    @api.model
+    def _made_with(self):
+        """What a push or a save from the builder made for this element: the records reached from it through records its maker created in the same transaction, and for a model the children its owner made, which the builder writes afresh at every save. What the seed made, a record whose maker was deleted and a record a reviewer added to the library are none of them."""
+        target = self.target
+        maker = target.create_uid
+        made, reached = [target], {target}
+        if maker and maker.id != SUPERUSER_ID:
+            for record in made:
+                for name, field in record._fields.items():
+                    if field.relational and field.comodel_name in SCHEMA_MODELS:
+                        new = [linked for linked in record[name] if linked not in reached and linked.create_uid == maker and linked.create_date == target.create_date]
+                        made += new
+                        reached.update(new)
+        if self.dynamics_id and self.owner_user_id:
+            made += [child for children in target._saved_model_children() for child in children if child not in reached and child.create_uid == self.owner_user_id]
+        library_ids = functools.cache(self._library_ids)
+        return [record for record in made if record.id not in library_ids(record._name)]
+
     @api.private
-    def hold_saved_models(self):
-        """Record the parts of the models saved before parts were recorded: their parameters, variables, ranges, equations and coupling inputs. What else a push before then made (an experiment's model and network, a model's functions) stays public, also after it is pushed again."""
-        for share in self.sudo().search([('dynamics_id', '!=', False), ('part_ids', '=', False)]):
-            share.hold([*share.dynamics_id._saved_model_children(), share.dynamics_id.coupling_inputs])
+    def held(self):
+        """The records recorded as parts of these elements (:meth:`hold`)."""
+        return {record for records in self.part_ids.records() for record in records}
+
+    def _hold_made(self):
+        """Record the parts (:meth:`_made_with`) this element still lacks."""
+        held = self.held()
+        self.hold([record for record in self._made_with() if record not in held])
+
+    def _adopt_strays(self, share_field):
+        """Give each record of the element type under *share_field* that has no sharing entry to the user who made it, as a draft with its parts. A record that the public user made, that the seed keeps or whose maker was deleted belongs to nobody and stays hidden."""
+        model_name = _TARGET_FIELDS[share_field][0]
+        stray_ids = self.search([])._stray_ids(model_name)
+        kept_by_seed, held = markers(self.env, model_name, stray_ids).mapped('res_id'), set()
+        # Highest id first: a record is made after the records it contains, which then come back as its parts.
+        for stray in self.env[model_name].browse(sorted(stray_ids, reverse=True)):
+            maker = stray.create_uid
+            if stray not in held and maker and not maker._is_public() and stray.id not in kept_by_seed:
+                share = self.create({share_field: stray.id, 'owner_user_id': maker.id})
+                share._hold_made()
+                held |= share.held()
+
+    def _repaired(self, step, *args):
+        """Whether *step* ran through; one that fails changes nothing and is reported."""
+        try:
+            with self.env.cr.savepoint():
+                step(*args)
+        except Exception:  # noqa: BLE001 - a column the database lacks until the module is upgraded
+            _logger.exception('tvbo: a repair of the sharing entries failed and is tried again at the next seed')
+            return False
+        return True
 
     @api.model
     @api.private
-    def seen_by(self, user):
-        """Domain on the saved elements *user* may see: the published ones, their own and those shared with them."""
-        return ['|', '|', ('publication_state', '=', 'published'), ('owner_user_id', '=', user.id), ('shared_user_ids', 'in', user.id)]
+    def repair(self):
+        """Give back what a save, a push or an edit left without a sharing entry: record the parts the saved elements still lack and, once every element could be read, make each study, experiment or model without an entry its maker's draft, the containing kinds first so that a model pushed inside an experiment comes back as its part. A step that fails is tried again at the next seed and stops the adoption; until then what is not recorded stays hidden (:meth:`_stray_ids`)."""
+        shares = self.sudo()
+        recorded = [shares._repaired(share._hold_made) for share in shares.search([])]
+        if all(recorded):
+            for share_field in reversed(_TARGET_FIELDS):
+                if not shares._repaired(shares._adopt_strays, share_field):
+                    break
+
+    @api.model
+    @api.private
+    def visible_shares_domain(self):
+        """Domain on the saved elements the current user may see: the published ones, their own, those shared with them and, for a reviewer, those submitted for review."""
+        uid = self.env.uid
+        visible = ['|', '|', ('publication_state', '=', 'published'), ('owner_user_id', '=', uid), ('shared_user_ids', 'in', uid)]
+        return ['|', ('publication_state', '=', 'in_review'), *visible] if self.env.user.has_group(REVIEWER_GROUP) else visible
 
     def _record_ids(self, model_name):
         """IDs of the ``model_name`` records these saved elements are made of: the elements themselves and their parts (:meth:`hold`)."""
@@ -292,9 +346,30 @@ class ModelShare(models.Model):
 
     @api.model
     @api.private
-    def visibility_domain(self, model_name, user=None):
-        """Domain on ``model_name`` that hides what *user*, by default the current one, may not see: the saved elements outside :meth:`seen_by`, and their parts."""
-        return [('id', 'not in', self.sudo().search(['!', *self.seen_by(user or self.env.user)])._record_ids(model_name))]
+    def hidden_ids(self):
+        """A function that gives, for a model name, the IDs of its records the current user may not see: the saved elements outside :meth:`visible_shares_domain` with their parts, and the strays (:meth:`_stray_ids`). It reads the sharing entries once and each model once, so a walk over many records makes one."""
+        saved, hidden = self.sudo().search([]), self.sudo().search(['!', *self.visible_shares_domain()])
+        return functools.cache(lambda model_name: {*hidden._record_ids(model_name), *saved._stray_ids(model_name)})
+
+    def _stray_ids(self, model_name):
+        """For every saved element, the IDs of the ``model_name`` records that belong to none of them, that the seed did not make and that no reviewer added to the library: what a save, a push or an edit left without a sharing entry. Nobody published them, so nobody sees them."""
+        return self.env[model_name].sudo().search([('create_uid', '!=', SUPERUSER_ID), ('id', 'not in', [*self._library_ids(model_name), *self._record_ids(model_name)])]).ids
+
+    def _library_ids(self, model_name):
+        """IDs of the ``model_name`` records a reviewer added to the library (:meth:`curate`)."""
+        return self.env['ir.model.data'].sudo().search([('module', '=', _LIBRARY), ('model', '=', model_name)]).mapped('res_id')
+
+    @api.model
+    @api.private
+    def curate(self, records):
+        """Make *records* part of the library: public records without a sharing entry, as the ones the seed made are."""
+        self.env['ir.model.data'].sudo()._update_xmlids([{'xml_id': f'{_LIBRARY}.{record._table}_{record.id}', 'record': record, 'noupdate': True} for record in records])
+
+    @api.model
+    @api.private
+    def visibility_domain(self, model_name):
+        """Domain on ``model_name`` that leaves out its :meth:`hidden_ids`."""
+        return [('id', 'not in', list(self.hidden_ids()(model_name)))]
 
     @api.model
     @api.private
@@ -335,6 +410,7 @@ class ModelShare(models.Model):
     # ------------------------------------------------------------------ #
     # Automated technical validation
     # ------------------------------------------------------------------ #
+    @api.private
     def run_technical_validation(self):
         """Run every automated gate and persist a structured report.
 
@@ -405,18 +481,15 @@ class ModelShare(models.Model):
     def _vcheck_references(self, kind):
         """No referenced building block may be private to another user.
 
-        Publishing an element that embeds someone else's *private* content would
-        leak it, so every shareable sub-element it points at must itself be
-        public (no share row) or owned by the submitter.
+        Publishing an element that embeds someone else's *private* content would leak it, so every saved element it points at must be published or the submitter's own.
         """
         leaked = self._private_foreign_references()
         if leaked is None:
             return {'id': 'references', 'label': 'Reference integrity', 'ok': True, 'skipped': True,
                     'detail': 'No cross-references to check for this element type.'}
         if leaked:
-            names = ', '.join(sorted(leaked))
             return {'id': 'references', 'label': 'Reference integrity', 'ok': False,
-                    'detail': 'References private content owned by other users: ' + names + '.'}
+                    'detail': 'These slots link content that another user has not published: ' + ', '.join(sorted(leaked)) + '.'}
         return {'id': 'references', 'label': 'Reference integrity', 'ok': True,
                 'detail': 'All referenced building blocks are public or your own.'}
 
@@ -472,37 +545,13 @@ class ModelShare(models.Model):
             return None, 'unavailable'
 
     def _private_foreign_references(self):
-        """Names of directly-referenced elements that are private to *others*.
-
-        Returns ``None`` when the element type has no shareable references to
-        check (models/studies), otherwise a (possibly empty) set of labels.
-        """
+        """The slots of an experiment that link a model another user saved and has not published; ``None`` for a model or a study, which are not checked. A slot is named and never the model in it, whose name is its owner's to show."""
         self.ensure_one()
         if self.element_kind != 'experiment':
             return None
-        exp = self.experiment_id
-        # Direct many2one references an experiment may embed.
-        ref_fields = ('model', 'dynamics', 'network', 'coupling', 'coupling_function',
-                      'integrator', 'observation', 'observation_model')
-        referenced = []
-        for fname in ref_fields:
-            if fname in exp._fields and exp[fname]:
-                referenced.append(exp[fname])
-        leaked = set()
-        Share = self.sudo()
-        for rec in referenced:
-            for item in rec:
-                model_name = item._name
-                fk = {'tvbo.dynamics': 'dynamics_id',
-                      'tvbo.simulation_experiment': 'experiment_id',
-                      'tvbo.study': 'study_id'}.get(model_name)
-                if not fk:
-                    continue
-                share = Share.search([(fk, '=', item.id)], limit=1)
-                if (share and share.publication_state != 'published'
-                        and share.owner_user_id.id != self.owner_user_id.id):
-                    leaked.add(item.display_name or model_name)
-        return leaked
+        experiment, shares = self.target, self.sudo()
+        unpublished_of_another = [('publication_state', '!=', 'published'), ('owner_user_id', '!=', self.owner_user_id.id)]
+        return {slot for slot in ('model', 'dynamics') if shares.search_count([('dynamics_id', 'in', experiment[slot].ids), *unpublished_of_another])}
 
     def _try_short_run(self, obj):
         """Attempt a minimal simulation; return ``(ran: bool, detail: str)``.
@@ -585,9 +634,8 @@ class ModelShare(models.Model):
         if not report['passed']:
             return {'success': False, 'state': self.publication_state, 'report': report,
                     'message': 'Automated validation failed. Please fix the issues and resubmit.'}
-        self.write({'publication_state': 'in_review', 'submitted_date': fields.Datetime.now()})
+        self.write({'publication_state': 'in_review', 'submitted_date': fields.Datetime.now(), 'review_decision_note': False})
         self._log('submit')
-        self._subscribe_owner()
         self._notify_reviewers()
         return {'success': True, 'state': 'in_review', 'report': report,
                 'message': 'Submitted for peer review.'}
@@ -597,12 +645,9 @@ class ModelShare(models.Model):
         self.ensure_one()
         if self.publication_state == 'draft':
             return {'success': True, 'state': 'draft'}
+        self._release_reviewers()
         self.write({'publication_state': 'draft'})
         self._log('withdraw')
-        try:
-            self.activity_feedback(['mail.mail_activity_data_todo'])
-        except Exception:  # noqa: BLE001 - mail infra optional
-            pass
         return {'success': True, 'state': 'draft'}
 
     def content_changed(self):
@@ -612,37 +657,39 @@ class ModelShare(models.Model):
                 share.withdraw()
 
     def action_approve(self, note=None):
-        """Reviewer action: approve and publish."""
+        """Reviewer action: approve and publish. The decision is written as the platform, which is the only way a state changes (:meth:`write`)."""
         self._ensure_reviewer()
-        for share in self:
+        for share in self.sudo():
             if share.publication_state != 'in_review':
                 raise UserError(_('Only submissions awaiting review can be approved.'))
+            reason = note or share.review_decision_note
+            share._log('approve', note=reason)
             share.write({
                 'publication_state': 'published',
                 'published_date': fields.Datetime.now(),
                 'reviewer_id': self.env.user.id,
+                'review_decision_note': False,
             })
-            share._log('approve', note=note or share.review_decision_note)
-            share._close_activities()
+            share._release_reviewers()
             share._notify_owner(
                 _('Your submission “%s” was approved and is now published.')
-                % (share.target.display_name or ''), note)
+                % (share.target.display_name or ''), reason)
         return True
 
     def action_reject(self, note=None):
-        """Reviewer action: send back to the owner with required feedback."""
+        """Reviewer action: send a submission, or an element that is published, back to the owner with required feedback, which the owner reads in their account; a published element leaves the public site."""
         self._ensure_reviewer()
-        for share in self:
+        for share in self.sudo():
             reason = note or share.review_decision_note
             if not reason or not str(reason).strip():
                 raise UserError(_('A note is required when requesting changes.'))
-            if share.publication_state != 'in_review':
-                raise UserError(_('Only submissions awaiting review can be sent back.'))
-            share.write({'publication_state': 'changes_requested', 'reviewer_id': self.env.user.id})
+            if share.publication_state not in ('in_review', 'published'):
+                raise UserError(_('Only a submission awaiting review or a published element can be sent back.'))
+            share.write({'publication_state': 'changes_requested', 'reviewer_id': self.env.user.id, 'review_decision_note': reason})
             share._log('reject', note=reason)
-            share._close_activities()
+            share._release_reviewers()
             share._notify_owner(
-                _('Your submission “%s” needs changes before it can be published.')
+                _('A reviewer sent “%s” back to you with a note.')
                 % (share.target.display_name or ''), reason)
         return True
 
@@ -658,12 +705,23 @@ class ModelShare(models.Model):
         return self.action_approve()
 
     def button_reject(self):
-        return self.action_reject()
+        """Send back, then show the queue in place of this row, which a reviewer cannot read once it is sent back."""
+        self.action_reject()
+        return {**self.env['ir.actions.act_window']._for_xml_id('tvbo.action_publication_review'), 'target': 'main'}
 
     def button_revalidate(self):
         self.ensure_one()
-        self.run_technical_validation()
+        self._ensure_reviewer()
+        if self.publication_state != 'in_review':
+            raise UserError(_('Only a submission awaiting review is validated again.'))
+        self.sudo().run_technical_validation()
         return True
+
+    def button_open(self):
+        """Open the element's page on the website, where a reviewer reads what was submitted."""
+        self.ensure_one()
+        self.check_access('read')
+        return {'type': 'ir.actions.act_url', 'url': f"/tvbo/kg/{self._target_field().removesuffix('_id')}/{self.target.id}", 'target': 'new'}
 
     # ------------------------------------------------------------------ #
     # Notifications / audit
@@ -697,13 +755,6 @@ class ModelShare(models.Model):
         except (ValueError, TypeError):
             return {}
 
-    def _subscribe_owner(self):
-        try:
-            if self.owner_user_id.partner_id:
-                self.message_subscribe(partner_ids=self.owner_user_id.partner_id.ids)
-        except Exception:  # noqa: BLE001
-            pass
-
     def _notify_reviewers(self):
         """Post a message and drop a to-do activity in each reviewer's inbox."""
         try:
@@ -721,40 +772,43 @@ class ModelShare(models.Model):
                 break
 
     def _notify_owner(self, subject, note):
-        body = subject + (('<br/><em>%s</em>' % note) if note else '')
+        """Tell the owner alone: a message in the chatter would keep the element's name for every reviewer."""
         try:
-            self.message_post(body=body,
-                              partner_ids=self.owner_user_id.partner_id.ids
-                              if self.owner_user_id.partner_id else None)
-        except Exception:  # noqa: BLE001
+            self.message_notify(subject=subject, body=Markup('<p>%s</p>') % subject + (Markup('<p>%s</p>') % note if note else ''), partner_ids=self.owner_user_id.partner_id.ids)
+        except Exception:  # noqa: BLE001 - mail infra optional
             pass
 
-    def _close_activities(self):
-        try:
-            self.activity_feedback(['mail.mail_activity_data_todo'])
-        except Exception:  # noqa: BLE001
-            pass
+    def _release_reviewers(self):
+        """Delete the to-dos of this row, done ones too, and unsubscribe its followers, the reviewers a submission was assigned to: an activity stores the row's name as it was for whoever last changed the row, and a follower is mailed that name with every message and may post on a row they cannot read."""
+        self.with_context(active_test=False).activity_ids.unlink()
+        self.message_follower_ids.unlink()
 
     # ------------------------------------------------------------------ #
     # Deletion
     # ------------------------------------------------------------------ #
     @api.private
-    def purge_model(self):
-        """Delete the linked element with its parts (:meth:`hold`). Removing the target cascades to this share row and its part rows."""
+    def delete_elements(self):
+        """Delete the saved elements of these rows, each with its parts (``SavedElement.unlink``). Removing an element cascades to its share row and part rows."""
         for share in self:
-            parts = share.part_ids.records()
             share.target.unlink()
-            delete_each(parts)
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        """Nobody follows a new sharing entry: Odoo would subscribe a maker who is on staff, and the followers of a row are the reviewers its submission was assigned to."""
+        return super(ModelShare, self.with_context(mail_create_nosubscribe=True)).create(vals_list)
 
-def delete_each(recordsets):
-    """Delete each of *recordsets* that still exists, one failing without stopping the others or the transaction."""
-    for records in recordsets:
-        try:
-            with records.env.cr.savepoint():
-                records.exists().unlink()
-        except Exception:  # noqa: BLE001 - a record the database refuses to delete stays
-            pass
+    def write(self, vals):
+        """Outside the platform's own code, which acts as superuser, only a reviewer's note is written: a row keeps its element, owner and collaborators, and its state changes through the workflow methods, which check who decides and log each decision."""
+        if not self.env.su and vals.keys() - {'review_decision_note'}:
+            raise AccessError(_('Only the workflow changes a sharing entry: submit, withdraw, approve or send back.'))
+        return super().write(vals)
+
+    def unlink(self):
+        """A sharing entry that is deleted takes its element along unless that is published."""
+        shares = self.exists()
+        shares.check_access('unlink')
+        shares.filtered(lambda share: share.publication_state != 'published').delete_elements()
+        return super(ModelShare, shares.exists()).unlink()
 
 
 class SharePart(models.Model):
@@ -794,21 +848,56 @@ class PublicationReview(models.Model):
         ('withdraw', 'Withdrawn'),
     ], required=True, string='Action')
     actor_id = fields.Many2one(
-        'res.users', string='By', required=True,
-        default=lambda self: self.env.uid, index=True)
+        'res.users', string='By', ondelete='set null',
+        default=lambda self: self.env.uid, index=True,
+        help='Who acted; empty once that user was deleted.')
     note = fields.Text(string='Note')
     validation_ok = fields.Boolean(string='Validation passed')
 
 
+class Users(models.Model):
+    _inherit = 'res.users'
+
+    def unlink(self):
+        """A deleted user's elements that are not published go with them; the published ones stay, without an owner."""
+        self.check_access('unlink')
+        self.env['tvbo.model_share'].sudo().search([('owner_user_id', 'in', self.ids), ('publication_state', '!=', 'published')]).unlink()
+        return super().unlink()
+
+
+class SavedElement(models.AbstractModel):
+    """Methods only: a field added to a schema entity would show up in the record's YAML."""
+    _name = 'tvbo.saved_element'
+    _description = 'A record a user can save as their own'
+
+    def unlink(self):
+        """Delete these elements with the records made for them (``ModelShare.hold``), all of it or nothing: a part left behind would have lost its sharing entry."""
+        parts = self.env['tvbo.model_share'].sudo().search([(_share_field(self._name), 'in', self.ids)]).part_ids.records()
+        with self.env.cr.savepoint():
+            done = super().unlink()
+            for records in parts:
+                records.exists().unlink()
+        return done
+
+
+class SimulationExperiment(models.Model):
+    _name = 'tvbo.simulation_experiment'
+    _inherit = ['tvbo.simulation_experiment', 'tvbo.saved_element']
+
+
+class Study(models.Model):
+    _name = 'tvbo.study'
+    _inherit = ['tvbo.study', 'tvbo.saved_element']
+
+
 class Dynamics(models.Model):
-    """Methods only: a field added to the schema entity would show up in the record's YAML."""
-    _inherit = 'tvbo.dynamics'
+    _name = 'tvbo.dynamics'
+    _inherit = ['tvbo.dynamics', 'tvbo.saved_element']
 
     def _saved_model_children(self):
         """The child records a save from the builder replaces, parents before nested: it creates every one afresh, so they belong to this model alone and are safe to drop. It does not write the coupling inputs, so they are not among them."""
         self.ensure_one()
-        params = self.parameters
-        svs = self.state_variables
-        dvs = self.derived_variables
-        return [params, svs, dvs, params.mapped('domain') | svs.mapped('domain'), svs.mapped('equation') | dvs.mapped('equation')]
+        children = [self.parameters, self.derived_parameters, self.state_variables, self.derived_variables, self.functions]
+        domains = self.parameters.mapped('domain') | self.state_variables.mapped('domain')
+        return [*children, domains, self.env['tvbo.equation'].union(*(records.mapped('equation') for records in children))]
 

@@ -17,23 +17,21 @@ Three responsibilities:
    schema-correct YAML. Single source of truth for the live preview and
    the YAML download button.
 """
+import copy
 import logging
 import re
 
-from odoo import http, models
+from odoo import http
 from odoo.http import request
 from odoo.tools import SQL
 
 from ..models import schema_models
+from ..models.ingest import SCHEMA_MODELS
+from ..models.model_sharing import REVIEWER_GROUP
 from .assets import json_payload
+from .visibility import read_visible, visible_record, visible_records
 
 _logger = logging.getLogger(__name__)
-
-# The only models these sudo routes may touch: the classes generated from the LinkML schema.
-SCHEMA_MODELS = frozenset(
-    cls._name for cls in vars(schema_models).values()
-    if isinstance(cls, type) and issubclass(cls, models.BaseModel)
-)
 
 
 # ---------------------------------------------------------------------------
@@ -54,16 +52,6 @@ def _class_to_odoo_model(class_name):
     """`Dynamics` -> `tvbo.dynamics`. Returns None unless it is a generated schema model."""
     model_name = f'tvbo.{_camel_to_snake(class_name)}'
     return model_name if model_name in SCHEMA_MODELS else None
-
-
-def visible_records(model_name, domain=(), user=None, **search):
-    """The records of ``model_name`` matching *domain* that *user*, by default the current one, may see (:meth:`ModelShare.visibility_domain`), read under sudo. Further arguments go to ``search``."""
-    return request.env[model_name].sudo().search([*domain, *request.env['tvbo.model_share'].visibility_domain(model_name, user)], **search)
-
-
-def readable_record(model_name, rec_id, user=None):
-    """Record ``rec_id`` of ``model_name`` as :func:`visible_records` gives it: empty when it is missing or hidden from *user*."""
-    return visible_records(model_name, [('id', '=', rec_id)], user)
 
 
 # ---------------------------------------------------------------------------
@@ -182,11 +170,6 @@ def _get_schema_json(force=False):
     return _SCHEMA_CACHE['json']
 
 
-# ---------------------------------------------------------------------------
-# Deep record resolver (mirrors model_configurator._resolve_record_deep but
-# kept local to avoid a circular controller import).
-# ---------------------------------------------------------------------------
-
 # Pure ORM bookkeeping to strip from resolved data. Crucially this does NOT
 # include the reserved-renamed schema slots (``record_id`` -> ``id``,
 # ``is_modified`` -> ``modified``): those carry real schema values and are
@@ -276,54 +259,45 @@ def _unset_numbers(record):
     return [name for name, value in zip(names, record.env.cr.fetchone()) if value is None]
 
 
-def _resolve_record_deep(record, depth=8, _seen=None, _memo=None):
+def _resolve_record_deep(record, depth=8):
     """Deep-resolve an Odoo record to a nested dict.
 
-    Uses a memo (resolve each record once, deep-copy on reuse) so shared records referenced from many places aren't re-resolved combinatorially, plus a path-scoped ``_seen`` set to break reference cycles. This keeps complex experiments (e.g. bifurcation continuations that re-reference a Dynamics) fast instead of exploding.
+    Each record is resolved once and deep-copied on reuse, so a record referenced from many places is not resolved again each time, and a record met again below itself is cut to its name, which breaks reference cycles. This keeps complex experiments (e.g. bifurcation continuations that re-reference a Dynamics) fast instead of exploding.
 
-    Relations to models outside ``SCHEMA_MODELS`` (users, platform and HR records) are dropped, so a sudo caller can never walk out of the schema.
+    Relations to models outside ``SCHEMA_MODELS`` (users, platform and HR records) are dropped, so a sudo caller can never walk out of the schema, and so are linked records the current user may not see (:func:`read_visible`).
     """
-    import copy as _copy
-    if not record or depth <= 0:
-        return None
-    if _seen is None:
-        _seen = set()
-    if _memo is None:
-        _memo = {}
-    key = (record._name, record.id)
-    if key in _memo:
-        return _copy.deepcopy(_memo[key])
-    if key in _seen:
-        # Reference cycle: return a shallow reference instead of recursing forever.
-        return {'name': record.name} if 'name' in record._fields else None
-    _seen.add(key)
-    try:
-        data = record.read()[0]
-        for field_name in _unset_numbers(record):
-            del data[field_name]
-        for field_name, field_obj in record._fields.items():
-            if not field_obj.relational:
-                continue
-            if field_obj.comodel_name not in SCHEMA_MODELS:
-                data.pop(field_name, None)
-                continue
-            value = record[field_name]
-            if not value:
-                continue
-            if field_obj.type == 'many2one':
-                # Enum relation -> the permissible-value string the schema expects.
-                data[field_name] = value.name if _is_enum_model(value) else _resolve_record_deep(value, depth - 1, _seen, _memo)
-            elif field_obj.type in ('many2many', 'one2many'):
-                if _is_enum_model(value):
-                    data[field_name] = value.mapped('name')
+    below, memo, hidden_ids = set(), {}, record.env['tvbo.model_share'].hidden_ids()
+
+    def resolve(record, depth):
+        if not record or depth <= 0:
+            return None
+        key = (record._name, record.id)
+        if key in memo:
+            return copy.deepcopy(memo[key])
+        if key in below:
+            return {'name': record.name} if 'name' in record._fields else None
+        below.add(key)
+        try:
+            [data] = read_visible(record, hidden_ids=hidden_ids)
+            for field_name in _unset_numbers(record):
+                del data[field_name]
+            for name, value in data.items():
+                field = record._fields[name]
+                if not field.relational or not value:
+                    continue
+                linked = record.env[field.comodel_name].browse(value[0] if field.type == 'many2one' else value)
+                if _is_enum_model(linked):  # the permissible-value strings the schema expects
+                    data[name] = linked.name if field.type == 'many2one' else linked.mapped('name')
+                elif field.type == 'many2one':
+                    data[name] = resolve(linked, depth - 1)
                 else:
-                    data[field_name] = [
-                        _resolve_record_deep(r, depth - 1, _seen, _memo) for r in value
-                    ]
-    finally:
-        _seen.discard(key)
-    _memo[key] = data
-    return data
+                    data[name] = [resolve(one, depth - 1) for one in linked]
+        finally:
+            below.discard(key)
+        memo[key] = data
+        return data
+
+    return resolve(record, depth)
 
 
 def _record_summary(record):
@@ -487,7 +461,7 @@ class BuildingBlocksController(http.Controller):
                 d = max(1, min(8, int(depth)))
             except ValueError:
                 d = 4
-            rec = readable_record(model_name, rec_id)
+            rec = visible_record(model_name, rec_id)
             if not rec:
                 return _json({'success': False, 'error': 'Not found'}, status=404)
             return _json({
@@ -505,41 +479,35 @@ class BuildingBlocksController(http.Controller):
         type='jsonrpc', auth='user', methods=['POST'], csrf=False,
     )
     def api_instance_create(self, class_name, **kwargs):
-        """Save a customised building block back to the library, as the caller, so only users who may edit the KG (Publication Reviewers) can.
+        """Add a building block to the library, for publication reviewers only; the record is public from then on (``ModelShare.curate``).
 
-        Expects a JSON body whose top-level keys are the scalar (writable)
-        fields of the target Odoo model. Relational fields are intentionally
-        not auto-created here — pick existing instances or call this endpoint
-        recursively from the client.
+        Expects a JSON body whose top-level keys are fields of the target model: a scalar value, the id of a record for a many2one, a list of ids for an x2many. Of the ids, those the caller's record may link are kept (``ModelShare.linkable_domain``); linked records are not created here.
         """
         try:
             model_name = _class_to_odoo_model(class_name)
             if not model_name:
                 return {'success': False, 'error': f'No DB model for class {class_name}'}
+            if not request.env.user.has_group(REVIEWER_GROUP):
+                return {'success': False, 'error': 'Only publication reviewers add to the library'}
             payload = kwargs.get('data') or {}
             if not isinstance(payload, dict):
                 return {'success': False, 'error': 'data must be an object'}
 
-            Model = request.env[model_name]
-            # Only keep scalar fields the model actually has, to avoid create errors.
+            Model, shares = request.env[model_name].sudo(), request.env['tvbo.model_share']
             create_vals = {}
-            for k, v in payload.items():
-                if k in Model._fields and Model._fields[k].type in (
-                    'char', 'text', 'integer', 'float', 'boolean', 'date',
-                    'datetime', 'selection', 'html',
-                ):
-                    create_vals[k] = v
-            # Many2one references by id (single int)
-            for k, v in payload.items():
-                if k in Model._fields and Model._fields[k].type == 'many2one' and isinstance(v, int):
-                    create_vals[k] = v
-            # Many2many / one2many references as list[int]
-            for k, v in payload.items():
-                if k in Model._fields and Model._fields[k].type in ('many2many', 'one2many') \
-                        and isinstance(v, list) and all(isinstance(x, int) for x in v):
-                    create_vals[k] = [(6, 0, v)]
+            for name, value in payload.items():
+                field = Model._fields.get(name)
+                if field and not field.relational:
+                    create_vals[name] = value
+                elif field and field.comodel_name in SCHEMA_MODELS:
+                    ids = value if isinstance(value, list) else [value]
+                    if all(type(linked) is int for linked in ids):
+                        linkable = Model.env[field.comodel_name].search([('id', 'in', ids), *shares.linkable_domain(field.comodel_name)])
+                        create_vals[name] = field.convert_to_write(linkable, Model)
 
-            rec = Model.create(create_vals)
+            with request.env.cr.savepoint():
+                rec = Model.create(create_vals)
+                shares.curate(rec)
             return {
                 'success': True,
                 'class': class_name,
@@ -618,7 +586,7 @@ class BuildingBlocksController(http.Controller):
     )
     def api_experiment_spec(self, rec_id, **kwargs):
         try:
-            if not readable_record('tvbo.simulation_experiment', rec_id):
+            if not visible_record('tvbo.simulation_experiment', rec_id):
                 return _json({'success': False, 'error': 'Not found'}, status=404)
             obj, errors = validate_experiment(rec_id)
             if errors:
@@ -643,7 +611,7 @@ class BuildingBlocksController(http.Controller):
     def api_instance_spec(self, class_name, rec_id, **kwargs):
         try:
             model_name = _class_to_odoo_model(class_name)
-            if not model_name or not readable_record(model_name, rec_id):
+            if not model_name or not visible_record(model_name, rec_id):
                 return _json({'success': False, 'error': 'Not found'}, status=404)
             obj, errors = validate_instance(class_name, rec_id)
             if errors:
@@ -677,7 +645,7 @@ class BuildingBlocksController(http.Controller):
                 d = max(1, min(8, int(depth)))
             except ValueError:
                 d = 6
-            rec = readable_record('tvbo.simulation_experiment', rec_id)
+            rec = visible_record('tvbo.simulation_experiment', rec_id)
             if not rec:
                 return _json({'success': False, 'error': 'Not found'}, status=404)
             data = _clean(_resolve_record_deep(rec, depth=d)) or {}

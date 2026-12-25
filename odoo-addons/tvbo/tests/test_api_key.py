@@ -30,6 +30,12 @@ class TestApiKey(TransactionCase):
         self.assertEqual(rec.key_prefix, raw[:12])
         self.assertEqual(rec.user_id, self.alice)
 
+    def test_the_key_of_a_deactivated_user_opens_nothing(self):
+        _, raw = self.Key.generate('laptop', self.alice)
+        self.assertEqual(self.Key.verify(raw), self.alice)
+        self.alice.active = False
+        self.assertFalse(self.Key.verify(raw))
+
     @mute_logger('odoo.addons.base.models.ir_model')
     def test_a_user_cannot_hand_their_key_to_another_users_name(self):
         """The API reads the caller from the key's user, so a key its owner could rewrite would let them act as anyone."""

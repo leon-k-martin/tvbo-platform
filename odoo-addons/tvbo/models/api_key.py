@@ -67,8 +67,7 @@ class TvboApiKey(models.Model):
 
     @api.model
     def verify(self, raw):
-        """Return the ``res.users`` owning an active, unexpired key matching ``raw``
-        (empty recordset if none)."""
+        """The active user owning an active, unexpired key matching ``raw``; an empty recordset if there is none."""
         empty = self.env['res.users']
         if not raw:
             return empty
@@ -76,6 +75,7 @@ class TvboApiKey(models.Model):
         record = self.sudo().search([
             ('key_hash', '=', self._hash(raw)),
             ('active', '=', True),
+            ('user_id.active', '=', True),
             '|', ('expires', '=', False), ('expires', '>', now),
         ], limit=1)
         if not record:

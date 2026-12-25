@@ -435,7 +435,7 @@ tvbo.push_experiment(exp, visibility="shared")</code></pre>
                         </div>
                     </div>
 
-                    <t t-if="share">
+                    <t t-if="share and share.owner_user_id">
                         <p class="tvbo-model-meta mb-4">Saved by <span t-esc="share.owner_user_id.name"/></p>
                     </t>
 
@@ -444,13 +444,13 @@ tvbo.push_experiment(exp, visibility="shared")</code></pre>
                         <p t-esc="model.description or 'No description provided.'" class="mb-0"/>
                     </div>
 
-                    <t t-if="model.parameters">
+                    <t t-if="parameters">
                         <div class="tvbo-model-card mb-4">
                             <h5 class="mb-3">Parameters</h5>
                             <table class="table table-sm mb-0">
                                 <thead><tr><th>Name</th><th>Value</th><th>Unit</th></tr></thead>
                                 <tbody>
-                                    <t t-foreach="model.parameters" t-as="p">
+                                    <t t-foreach="parameters" t-as="p">
                                         <tr>
                                             <td t-esc="p.name"/>
                                             <td t-esc="p.value"/>
@@ -462,13 +462,13 @@ tvbo.push_experiment(exp, visibility="shared")</code></pre>
                         </div>
                     </t>
 
-                    <t t-if="model.state_variables">
+                    <t t-if="state_variables">
                         <div class="tvbo-model-card mb-4">
                             <h5 class="mb-3">State variables</h5>
                             <table class="table table-sm mb-0">
                                 <thead><tr><th>Name</th><th>Initial value</th></tr></thead>
                                 <tbody>
-                                    <t t-foreach="model.state_variables" t-as="sv">
+                                    <t t-foreach="state_variables" t-as="sv">
                                         <tr>
                                             <td t-esc="sv.name"/>
                                             <td t-esc="sv.initial_value"/>

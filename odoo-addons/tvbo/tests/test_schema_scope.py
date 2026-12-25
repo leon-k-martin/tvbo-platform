@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
-"""The configurator's sudo routes reach generated schema models only and hide other people's drafts, internal users read the curated KG without editing it, and generated fields leave Odoo's record API alone.
+"""The configurator's sudo routes reach generated schema models only and hide other people's drafts, only administrators reach the schema models in the backend, and generated fields leave Odoo's record API alone.
 
 Run: ``odoo -u tvbo --test-enable --test-tags /tvbo --stop-after-init``
 """
 from odoo.exceptions import AccessError
 from odoo.tests import tagged
 from odoo.tests.common import HttpCase, new_test_user
+from odoo.tools import mute_logger
 
-from odoo.addons.tvbo.controllers.building_blocks_api import SCHEMA_MODELS
+from odoo.addons.tvbo.models.ingest import SCHEMA_MODELS, _close_backend
 
 PLATFORM_CLASSES = ('ApiKey', 'ModelShare', 'PublicationReview')
 
@@ -33,6 +34,18 @@ class TestSchemaScope(HttpCase):
         result = self.make_jsonrpc_request('/tvbo/api/configurator/instances/Dynamics', {'data': {'name': 'portal_probe'}})
         self.assertFalse(result['success'])
         self.assertFalse(self.env['tvbo.dynamics'].search([('name', '=', 'portal_probe')]))
+
+    def test_what_a_reviewer_adds_to_the_library_is_public(self):
+        new_test_user(self.env, login='scope_reviewer', groups='base.group_user,tvbo.group_tvbo_reviewer')
+        self.authenticate('scope_reviewer', 'scope_reviewer')
+        owner = new_test_user(self.env, login='scope_drafter', groups='base.group_portal')
+        draft = self.env['tvbo.dynamics'].create({'name': 'scope_private_base'})
+        self.env['tvbo.model_share'].create({'dynamics_id': draft.id, 'owner_user_id': owner.id})
+        result = self.make_jsonrpc_request('/tvbo/api/configurator/instances/Dynamics', {'data': {'name': 'library_probe', 'derived_from_model': draft.id}})
+        self.assertTrue(result['success'], result)
+        self.assertFalse(self.env['tvbo.dynamics'].browse(result['id']).derived_from_model, 'a library record links no draft of someone else')
+        self.authenticate(None, None)
+        self.assertEqual(self._get(f'/tvbo/api/configurator/instances/Dynamics/{result["id"]}').status_code, 200)
 
     def test_detail_stays_inside_the_schema(self):
         dyn = self.env['tvbo.dynamics'].create({'name': 'scope_probe'})
@@ -69,13 +82,20 @@ class TestSchemaScope(HttpCase):
         self.authenticate('bundle_owner', 'bundle_owner')
         self.assertNotEqual(self._get(path).status_code, 404)
 
-    def test_internal_users_read_the_kg_and_reviewers_edit_it(self):
-        reader = new_test_user(self.env, login='kg_reader', groups='base.group_user')
-        curator = new_test_user(self.env, login='kg_curator', groups='base.group_user,tvbo.group_tvbo_reviewer')
-        self.env['tvbo.dynamics'].with_user(reader).search([], limit=1)
+    @mute_logger('odoo.addons.base.models.ir_model')
+    def test_only_administrators_reach_the_schema_models_in_the_backend(self):
+        """Reviewers, and with them all staff, read and save through the platform's pages, which apply the visibility rule, so no draft is read through the backend, not even with an access right an older addon left in the database."""
+        reviewer = new_test_user(self.env, login='kg_reviewer', groups='base.group_user,tvbo.group_tvbo_reviewer')
+        self.env['ir.model.access'].create({'name': 'left by an older addon', 'model_id': self.env['ir.model']._get_id('tvbo.dynamics'), 'group_id': self.env.ref('base.group_user').id, 'perm_read': True})
+        _close_backend(self.env)
+        Model = self.env['tvbo.dynamics'].with_user(reviewer)
         with self.assertRaises(AccessError):
-            self.env['tvbo.dynamics'].with_user(reader).create({'name': 'reader_probe'})
-        self.env['tvbo.dynamics'].with_user(curator).create({'name': 'curator_probe'})
+            Model.search([], limit=1)
+        with self.assertRaises(AccessError):
+            Model.create({'name': 'probe'})
+        self.assertNotIn(self.env.ref('tvbo.menu_tvbo_database').id, self.env['ir.ui.menu'].with_user(reviewer)._visible_menu_ids())
+        administrator = new_test_user(self.env, login='kg_administrator', groups='base.group_system')
+        self.env['tvbo.dynamics'].with_user(administrator).create({'name': 'administrator_probe'})
 
     def test_generated_fields_leave_the_record_api_alone(self):
         """No generated field may shadow a method or attribute of Odoo's records, as a slot named ``env`` once did."""

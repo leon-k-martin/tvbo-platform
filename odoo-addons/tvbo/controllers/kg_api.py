@@ -17,7 +17,7 @@ from odoo.tools import SQL
 from ..models import bibliography, ingest
 from . import kg_graph
 from .assets import json_payload
-from .building_blocks_api import visible_records
+from .visibility import visible, visible_along, visible_records
 
 _logger = logging.getLogger(__name__)
 
@@ -405,20 +405,19 @@ def _citations(references):
 
 def _related(records):
     """Each record's links to the records the current user may see, by field, as ``_link_summaries`` gives them; a field the database cannot read is left out."""
-    links = {}
+    links, hidden_ids = {}, request.env['tvbo.model_share'].hidden_ids()
     for name, field in records._fields.items():
         if not field.relational or name in _KG_INTERNAL_FIELDS:
             continue
-        visible = request.env['tvbo.model_share'].visibility_domain(field.comodel_name)
         with _unless_unreadable(f'{records._name}.{name}'):
-            links.update({(record.id, name): linked for record in records if (linked := record[name].filtered_domain(visible))})
+            links.update({(record.id, name): linked for record in records if (linked := visible(record[name], hidden_ids))})
     return _link_summaries(records.ids, links)
 
 
 def _twins(records):
     """Each copy among *records*, one model's records, mapped to the library record it copies. A curated experiment carries its own copy of the library model, network or integrator it uses, so a record such an experiment links to folds into the first record of the same name, in any case, that none links to. Saved elements and their parts (``ModelShare.saved_ids``) neither fold, take copies in, nor make copies, and a copy without a library record stays its own."""
     shares, experiments = request.env['tvbo.model_share'], request.env['tvbo.simulation_experiment'].sudo()
-    curated = [('id', 'not in', list(shares.saved_ids(experiments._name)))]
+    curated = [('id', 'not in', [*shares.saved_ids(experiments._name), *shares.hidden_ids()(experiments._name)])]
     embedded = set()
     for name, field in experiments._fields.items():
         if field.relational and field.comodel_name == records._name and name not in _KG_INTERNAL_FIELDS:
@@ -432,23 +431,23 @@ def _twins(records):
     return {record.id: library[name.casefold()] for record in records if record.id in embedded - saved and (name := _record_name(record)) and name.casefold() in library}
 
 
-def _changes(copy, library):
+def _changes(copy, library, hidden_ids):
     """What an experiment's *copy* of the *library* record sets differently, as ``[label, value, library value]``: each number, flag or choice it sets, by its field's label in lower case, and each parameter value, by the parameter's name as written."""
     changes = [[field.string.lower(), copy[name], library[name]] for name, field in copy._fields.items() if field.type in _KG_SETTING_TYPES and name not in _KG_INTERNAL_FIELDS and copy[name] != library[name]]
     if 'parameters' in copy._fields:
-        defaults = _parameter_values(library)
-        changes += [[name, value, defaults.get(name)] for name, value in _parameter_values(copy).items() if value != defaults.get(name)]
+        defaults = _parameter_values(library, hidden_ids)
+        changes += [[name, value, defaults.get(name)] for name, value in _parameter_values(copy, hidden_ids).items() if value != defaults.get(name)]
     return changes
 
 
-def _parameter_values(record):
-    """A record's parameter values by parameter name. Odoo stores a JSON zero as null and reads it back as ``False``, so a stored ``False`` is zero."""
-    return {parameter.name: 0 if parameter.value is False else parameter.value for parameter in record.parameters}
+def _parameter_values(record, hidden_ids):
+    """The values of a record's parameters the current user may see (:func:`visible`), by parameter name. Odoo stores a JSON zero as null and reads it back as ``False``, so a stored ``False`` is zero."""
+    return {parameter.name: 0 if parameter.value is False else parameter.value for parameter in visible(record.parameters, hidden_ids)}
 
 
 def _copy_changes(experiments):
     """For each experiment and each of its fields that links a KG record, the ``_changes`` of the copy it links from the library record that copy folds into, where there are any."""
-    found, twins = {}, {}
+    found, twins, hidden_ids = {}, {}, request.env['tvbo.model_share'].hidden_ids()
     for name, field in experiments._fields.items():
         if field.type != 'many2one' or field.comodel_name not in _KG_TYPE_BY_MODEL:
             continue
@@ -457,7 +456,7 @@ def _copy_changes(experiments):
             twins[comodel._name] = _twins(visible_records(comodel._name))
         for experiment in experiments:
             copy = experiment[name]
-            if copy.id in twins[comodel._name] and (changes := _changes(copy, comodel.browse(twins[comodel._name][copy.id]))):
+            if copy.id in twins[comodel._name] and (changes := _changes(copy, comodel.browse(twins[comodel._name][copy.id]), hidden_ids)):
                 found[experiment.id, name] = changes
     return found
 
@@ -471,16 +470,16 @@ def _used_by(records, twins):
         links[key] = links.get(key, record.browse()) | record
 
     citekeys = {record.citekey: record.id for record in records if record._name == 'tvbo.study' and record.citekey}
-    target_type = _KG_TYPE_BY_MODEL[records._name]
+    target_type, hidden_ids = _KG_TYPE_BY_MODEL[records._name], request.env['tvbo.model_share'].hidden_ids()
     for entity_type, cfg, model in _iter_available_entity_configs():
-        visible = request.env['tvbo.model_share'].visibility_domain(cfg['model'])
+        domain = [('id', 'not in', list(hidden_ids(cfg['model'])))]
         for path in [path for path, kind in kg_graph.relation_paths(request.env, model, _KG_TYPE_BY_MODEL) if kind == target_type]:
             with _unless_unreadable(f'{model._name}.{path}'):
-                for record in model.search(visible + [(path, 'in', records.ids)]):
-                    for target in record.mapped(path) & records:
+                for record in model.search(domain + [(path, 'in', records.ids)]):
+                    for target in visible_along(record, path, hidden_ids) & records:
                         add(target.id, entity_type, record)
         if citekeys and kg_graph.cites(model):
-            for record in model.search(visible + [('references', '!=', False)]):
+            for record in model.search(domain + [('references', '!=', False)]):
                 for key in kg_graph.cited(record):
                     if key in citekeys:
                         add(citekeys[key], entity_type, record)
@@ -622,7 +621,7 @@ class KnowledgeGraphAPI(http.Controller):
         counts = {}
         for entity_type, cfg, model in _iter_available_entity_configs():
             try:
-                counts[entity_type] = model.search_count([])
+                counts[entity_type] = len(visible_records(cfg['model']))
             except Exception as e:  # noqa: BLE001
                 counts[entity_type] = 'error: %s' % e
 
@@ -806,7 +805,7 @@ class KnowledgeGraphAPI(http.Controller):
     def _get_entity_items(self, entity_type, links=True, only=None):
         """Fetch and serialize all records for one KG entity type, or with *only* the one record of that id (the library record when *only* is a copy of one), with *links* each with its links to other records (``related``) and the KG records that link to it (``used_by``), which the cards read. Each item names its ``page``: the TVB-O IRI page ``/ontology/<path>`` of a record ingested from the ground truth, else ``/tvbo/kg/<type>/<id>``. An experiment's copy of a library record is served as that record, which lists the copies' ids under ``copies`` (see ``_twins``), and the experiment's link to the copy carries what the copy sets differently under ``changes`` (see ``_changes``).
 
-        Respects model-sharing visibility: a record that is PRIVATE to another user (a ``tvbo.model_share`` with ``visibility='private'``) is excluded, so the unified Knowledge Graph shows curated ground-truth + shared community elements but never someone else's private model. Curated records have no share row and are always public; this is why shared models live in the KG rather than a separate gallery.
+        Leaves out the records the current user may not see (``ModelShare.visibility_domain``), so the Knowledge Graph shows the library, the published elements and, to each user, their own and those shared with them.
         """
         cfg = _KG_ENTITY_CONFIG[entity_type]
         model = _get_model_or_none(cfg['model'])
@@ -840,23 +839,18 @@ class KnowledgeGraphAPI(http.Controller):
         return items
 
     def _expand_relations(self, model_name, row):
-        """Expand x2many fields into nested related records for detail endpoints."""
+        """Expand x2many fields into the nested related records the current user may see, for detail endpoints."""
         model = _get_model_or_none(model_name)
         if model is None:
             return {}
-        expanded = {}
+        expanded, hidden_ids = {}, request.env['tvbo.model_share'].hidden_ids()
 
         for field_name, field in model._fields.items():
-            if field_name not in row:
-                continue
-            if field.type not in ('one2many', 'many2many'):
-                continue
-
-            related_ids = row.get(field_name) or []
-            if not related_ids:
+            if field.type not in ('one2many', 'many2many') or not row.get(field_name):
                 continue
 
             comodel_name = field.comodel_name
+            related_ids = [rel_id for rel_id in row[field_name] if rel_id not in hidden_ids(comodel_name)]
             related_rows = _safe_search_read(
                 comodel_name,
                 _get_model_field_names(comodel_name, include_relations=False),
@@ -1183,11 +1177,12 @@ class KnowledgeGraphAPI(http.Controller):
         return response
 
     def _graph_stamp(self):
-        """Row count and latest write of every table the graph reads (see ``kg_graph.read_models``) and of the shares, in one query; it changes whenever the drawn graph can."""
+        """Row count and latest write of every table the graph reads (see ``kg_graph.read_models``), of the shares and of the external IDs, which hold the library marks, and the number of published shares, in one query; it changes whenever the drawn graph can, also when a withdrawal is committed after a later write."""
         env = request.env
-        names = kg_graph.read_models(env, [cfg['model'] for _, cfg, _ in _iter_available_entity_configs()]) | {'tvbo.model_share'}
+        names = kg_graph.read_models(env, [cfg['model'] for _, cfg, _ in _iter_available_entity_configs()]) | {'tvbo.model_share', 'ir.model.data'}
         tables = sorted(env[name]._table for name in names if env[name]._auto and env[name]._log_access)
-        env.cr.execute(SQL(' UNION ALL ').join(SQL('SELECT %s, count(*), max(write_date) FROM %s', table, SQL.identifier(table)) for table in tables))
+        published = SQL("SELECT 'published', count(*), NULL FROM tvbo_model_share WHERE publication_state = 'published'")
+        env.cr.execute(SQL(' UNION ALL ').join([*(SQL('SELECT %s, count(*), max(write_date) FROM %s', table, SQL.identifier(table)) for table in tables), published]))
         return tuple(sorted(env.cr.fetchall()))
 
     def _ontology_graph(self, api, db_items, limit):

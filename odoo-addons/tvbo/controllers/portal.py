@@ -169,9 +169,7 @@ class TVBOPortal(http.Controller):
         share = self._owned_share(model_id)
         if share is None:
             return {'success': False, 'error': 'not found or not owner'}
-        # Deletes the model and its exclusive child records; removing the model
-        # cascades to its share row (ondelete='cascade').
-        share.purge_model()
+        share.delete_elements()
         return {'success': True}
 
     # ------------------------------------------------------------------ #

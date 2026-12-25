@@ -18,10 +18,13 @@ import logging
 import math
 import re
 
-from odoo import SUPERUSER_ID
+from odoo import SUPERUSER_ID, models
 
-from . import bibliography
+from . import bibliography, schema_models
 from .schema_models import RENAMED_SLOTS
+
+SCHEMA_MODELS = frozenset(cls._name for cls in vars(schema_models).values() if isinstance(cls, type) and issubclass(cls, models.BaseModel))
+"""The models generated from the LinkML schema, the only ones the public sudo routes may touch."""
 
 _logger = logging.getLogger(__name__)
 
@@ -350,12 +353,18 @@ def _refill_study_details(env):
     _audit(f"studies: {updated} updated from references.bib")
 
 
+def _close_backend(env):
+    """Drop every access right on a schema model that is not the administrators': the ones an older addon gave staff and reviewers stay in the database when an upgrade fails or is skipped, and would let them read every draft."""
+    env["ir.model.access"].sudo().search([("model_id.model", "in", list(SCHEMA_MODELS)), ("group_id", "!=", env.ref("base.group_system").id)]).unlink()
+
+
 def seed_database(env):
     """Post-install entry point: seed enums + building blocks from ground truth."""
     from tvbo.data import registry
     from tvbo.datamodel import pydantic as datamodel
 
-    env["tvbo.model_share"].hold_saved_models()
+    _close_backend(env)
+    env["tvbo.model_share"].repair()
     _seed_enums(env, datamodel)
     _audit("enums seeded")
 
@@ -417,6 +426,9 @@ def seed_database(env):
         total += ok
     _refill_axis_parameters(env, registry)
     _refill_study_details(env)
+    shares = env["tvbo.model_share"].sudo().search([])
+    strays = {name: count for name in sorted(SCHEMA_MODELS) if (count := len(shares._stray_ids(name)))}
+    _audit(f"records hidden because they have no sharing entry, the seed did not make them and no reviewer added them to the library: {strays or 'none'}")
     _audit(f"DONE: {total} building-block records created this run")
     comp = kg_completeness(env)
     _audit("KG_COMPLETENESS: %s%s" % (

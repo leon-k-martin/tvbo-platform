@@ -3,7 +3,7 @@ import json
 from odoo import http
 from odoo.http import request
 
-from .building_blocks_api import readable_record, visible_records
+from .visibility import visible, visible_record, visible_records
 
 
 class TVBOWebsite(http.Controller):
@@ -37,11 +37,14 @@ class TVBOWebsite(http.Controller):
 
         A saved model that is not published is shown to its owner and to those it is shared with.
         """
-        model = readable_record('tvbo.dynamics', model_id)
+        model = visible_record('tvbo.dynamics', model_id)
         if not model:
             return request.not_found()
+        hidden_ids = request.env['tvbo.model_share'].hidden_ids()
         return request.render('tvbo.tvbo_model_detail', {
             'model': model,
+            'parameters': visible(model.parameters, hidden_ids),
+            'state_variables': visible(model.state_variables, hidden_ids),
             'share': request.env['tvbo.model_share'].sudo().search([('dynamics_id', '=', model.id)]),
         })
 

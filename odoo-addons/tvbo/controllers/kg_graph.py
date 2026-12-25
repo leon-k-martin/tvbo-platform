@@ -9,6 +9,8 @@ from scipy.spatial import cKDTree
 
 from odoo.models import LOG_ACCESS_COLUMNS
 
+from .visibility import visible_along
+
 TAXONOMY = frozenset({'is_a', 'instance_of'})
 TVBO = 'https://w3id.org/tvbo/'
 PERMISSIBLE_VALUES = 'SELECT ?enum ?value ?label WHERE { ?enum <https://w3id.org/linkml/permissible_values> ?value . OPTIONAL { ?value <http://www.w3.org/2000/01/rdf-schema#label> ?label } }'
@@ -78,7 +80,7 @@ def record_links(env, kinds, record_node, values):
 
     ``kinds`` maps each knowledge-graph model to its entity type and ``record_node`` maps (entity type, record id) to the node that draws the record; relations to records without a node are skipped.
     """
-    ids = defaultdict(list)
+    ids, hidden_ids = defaultdict(list), env['tvbo.model_share'].hidden_ids()
     for kind, rec_id in record_node:
         ids[kind].append(rec_id)
     studies = env['tvbo.study'].sudo().browse(ids['study'])
@@ -90,7 +92,7 @@ def record_links(env, kinds, record_node, values):
         records = model.browse(ids[kind])
         for path, target_kind in relation_paths(env, model, kinds):
             for rec in records:
-                for target in rec.mapped(path):
+                for target in visible_along(rec, path, hidden_ids):
                     target_node = record_node.get((target_kind, target.id))
                     if target_node:
                         links.append(link(record_node[(kind, rec.id)], target_node, path.rpartition('.')[2]))
