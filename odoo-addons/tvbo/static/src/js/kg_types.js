@@ -178,7 +178,7 @@
     const fallback = kgType('Item', 'fa-solid fa-tag', ['#a0aec0', '#718096']);
 
     /** Field labels the detail view writes differently from the field's name. */
-    const fieldLabels = { citations: 'References', kind: 'Type', doi: 'DOI', pmid: 'PMID', url: 'URL', issn: 'ISSN', isbn: 'ISBN', iri: 'IRI', number: 'Issue', venue: 'Published in', voi: 'Variables of interest' };
+    const fieldLabels = { cse: 'Common subexpression elimination', ds: 'Initial step size', bothside: 'Both directions', dims: 'Axes', citations: 'References', kind: 'Type', doi: 'DOI', pmid: 'PMID', url: 'URL', issn: 'ISSN', isbn: 'ISBN', iri: 'IRI', number: 'Issue', venue: 'Published in', voi: 'Variables of interest' };
     /** How the detail view writes a field that needs more than its value: the text, `{ href, text }` for a link, or nothing to leave it out. */
     const fieldFormats = {
         year: v => (v > 0 ? String(v) : null),
@@ -198,6 +198,8 @@
         get: typeName => types[String(typeName || '').toLowerCase()] || fallback,
         /** Whether *v* holds something worth showing. */
         filled,
+        /** The entries of a multi-line text field, one per line. */
+        lines,
         /** What an experiment's copy changes, as the text that follows the copy's name. */
         changes,
         /** The detail view's label for the field *key*: "number_of_nodes" reads "Number of nodes". */

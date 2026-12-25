@@ -32,8 +32,8 @@ header.tvbo-header.o_header_affixed .navbar {
     align-items: center;
     flex: 1;
     position: relative;
-    margin: 0 1.5rem;
-    min-width: 200px;
+    margin: 0 0.75rem;
+    min-width: 120px;
 }
 
 .tvbo-search-input {
@@ -104,6 +104,20 @@ header.tvbo-header.o_header_affixed .navbar {
     display: flex;
     align-items: center;
     gap: 0.4rem;
+}
+
+.o_tvbo_account span {
+    max-width: 9rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Between the burger's breakpoint and a wide window the bar has room for the avatar only; the menu names the user. */
+@media (min-width: 1200px) and (max-width: 1399.98px) {
+    .o_tvbo_account span {
+        display: none;
+    }
 }
 
 .o_tvbo_account_avatar {

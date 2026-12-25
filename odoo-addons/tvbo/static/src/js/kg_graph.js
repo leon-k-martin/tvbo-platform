@@ -28,7 +28,7 @@ class KnowledgeGraphVisualization {
      * @param {Array} items - Array of {id, type, storid} objects
      */
     setFilteredItems(items) {
-        if (!items || items.length === 0) {
+        if (!items) {
             this.filteredItemIds = null; // Show all
             return;
         }

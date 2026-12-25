@@ -113,71 +113,128 @@
     gap: 0;
 }
 
-/* Sidebar - sticky for scrolling */
+/* The filter panel, in the ink, muted and link colours of the result cards (kg_components.css). */
 .tvbo-kg-container .sidebar {
-    width: 280px;
-    flex: 0 0 280px;
-    background: transparent;
-    padding: 20px 8px 20px 20px;
+    --facet-ink: #1d1d1f;
+    --facet-muted: #5b6370;
+    --facet-accent: #1a6aa6;
+    --facet-line: #d8dbe0;
+    --facet-hover: #f5f5f7;
+    --facet-active: #e8f3fb;
+    --facet-row: 36px;
+    --facet-slot: 28px;
+    width: clamp(280px, 22vw, 320px);
+    flex: none;
+    padding: 20px 4px 20px 20px;
     position: sticky;
     top: 70px;
     align-self: flex-start;
     max-height: calc(100vh - 80px);
     overflow-y: auto;
+    scrollbar-width: thin;
+    color: var(--facet-ink);
+    font-size: 0.875rem;
+    line-height: 1.3;
 }
 
-/* Filter groups: white panels on the page's grey, like the result cards. */
-.tvbo-kg-container .facet-group {
+.tvbo-kg-container .sidebar > .facet-group {
     margin-bottom: 12px;
+    padding: 8px;
     background: #fff;
     border-radius: 16px;
-    overflow: hidden;
+}
+
+.tvbo-kg-container .sidebar button {
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+}
+
+.tvbo-kg-container .sidebar button:focus-visible,
+.tvbo-kg-container .facet-row:has(> .facet-item :focus-visible) {
+    outline: 2px solid var(--facet-accent);
+    outline-offset: -2px;
 }
 
 .tvbo-kg-container .facet-header {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 14px 16px 6px;
-    background: #fff;
-    cursor: pointer;
-    user-select: none;
+    gap: 8px;
+    width: 100%;
+    min-height: var(--facet-row);
+    padding: 4px calc((var(--facet-slot) - 16px) / 2) 4px 8px;
+    font-weight: 600;
+    text-align: start;
+}
+
+.tvbo-kg-container .sidebar > .facet-group > .facet-header {
+    font-size: 0.9375rem;
 }
 
 .tvbo-kg-container .facet-title {
-    font-size: 0.9375rem;
-    font-weight: 600;
-    color: #1d1d1f;
-    margin: 0;
+    flex: 1 1 auto;
 }
 
-.tvbo-kg-container .facet-content {
-    padding: 4px 8px 10px;
+.tvbo-kg-container .facet-summary {
+    flex: 0 1000 auto;
+    overflow: hidden;
+    color: var(--facet-muted);
+    font-weight: 400;
+    white-space: nowrap;
+    text-overflow: ellipsis;
 }
 
-.tvbo-kg-container .facet-group.collapsed .facet-content {
+.tvbo-kg-container .facet-header[aria-expanded="true"] .facet-summary {
     display: none;
+}
+
+.tvbo-kg-container .facet-chevron {
+    flex: none;
+    color: var(--facet-muted);
+    transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.tvbo-kg-container [aria-expanded="true"] > .facet-chevron {
+    transform: rotate(90deg);
+}
+
+.tvbo-kg-container .facet-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.tvbo-kg-container .facet-list.is-cut > .facet-extra:not(:has(:checked)) {
+    display: none;
+}
+
+/* Every row ends in a slot of one width, held by the button that opens a class's filters, so all counts stand in one column. */
+.tvbo-kg-container .facet-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--facet-slot);
+    border-radius: 10px;
+}
+
+@media (hover: hover) {
+    .tvbo-kg-container .sidebar button:hover,
+    .tvbo-kg-container .facet-row:hover {
+        background: var(--facet-hover);
+    }
+}
+
+.tvbo-kg-container .sidebar .facet-row.active {
+    background: var(--facet-active);
 }
 
 .tvbo-kg-container .facet-item {
     display: flex;
     align-items: center;
     gap: 8px;
-    min-height: 2.25rem;
-    margin-bottom: 2px;
-    padding: 4px 8px;
-    border-radius: 10px;
-    color: #1d1d1f;
-    transition: background-color 150ms cubic-bezier(0.23, 1, 0.32, 1);
+    min-height: var(--facet-row);
+    margin: 0;
+    padding: 4px 0 4px 8px;
     cursor: pointer;
-}
-
-.tvbo-kg-container .facet-item:hover {
-    background: #f5f5f7;
-}
-
-.tvbo-kg-container .facet-item.active {
-    background: #e8f3fb;
 }
 
 .tvbo-kg-container .facet-checkbox {
@@ -185,72 +242,285 @@
     width: 16px;
     height: 16px;
     margin: 0;
-    accent-color: #1a6aa6;
+    accent-color: var(--facet-accent);
+}
+
+/* The row draws the focus ring for its checkbox. */
+.tvbo-kg-container .facet-checkbox:focus-visible {
+    outline: 0;
+}
+
+.tvbo-kg-container .facet-type-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--kg-accent) 22%, #fff);
+    font-size: 0.6875rem;
 }
 
 .tvbo-kg-container .facet-label {
     flex: 1;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
     min-width: 0;
     overflow: hidden;
-    font-size: 0.875rem;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
 }
 
 .tvbo-kg-container .facet-count {
     flex: none;
-    margin-left: auto;
-    padding: 1px 8px;
-    border-radius: 999px;
-    background: #f5f5f7;
-    color: #5b6370;
-    font-size: 0.75rem;
-    font-weight: 500;
+    color: var(--facet-muted);
+    font-size: 0.8125rem;
     font-variant-numeric: tabular-nums;
 }
 
-.tvbo-kg-container .facet-item.active .facet-count {
-    background: #fff;
-    color: #1a6aa6;
+.tvbo-kg-container .facet-count:empty {
+    display: none;
 }
 
-.tvbo-kg-container .facet-item.dimmed {
+.tvbo-kg-container .facet-row.active .facet-label {
+    font-weight: 500;
+}
+
+.tvbo-kg-container .facet-row.active .facet-count {
+    color: var(--facet-accent);
+    font-weight: 600;
+}
+
+.tvbo-kg-container .facet-row.dimmed .facet-label {
+    color: var(--facet-muted);
+}
+
+.tvbo-kg-container .facet-row.dimmed .facet-type-icon {
     opacity: 0.5;
 }
 
-.tvbo-kg-container .facet-item.dimmed:hover {
-    opacity: 0.8;
+.tvbo-kg-container .facet-expand {
+    display: grid;
+    place-items: center;
+    padding: 0;
 }
 
-/* Property Section Header — shown above property facets for a selected class */
-.tvbo-kg-container .property-section-header {
+/* A class's own filters hang from its checkbox: the line starts under it and spans all of them. */
+.tvbo-kg-container .facet-nested {
+    --facet-row: 30px;
+    margin: 2px 0 8px 15px;
+    padding-left: 8px;
+    border-left: 1px solid var(--facet-line);
+}
+
+.tvbo-kg-container .facet-nested .facet-group + .facet-group {
+    margin-top: 6px;
+}
+
+.tvbo-kg-container .facet-nested .facet-header {
+    font-size: 0.8125rem;
+}
+
+.tvbo-kg-container .facet-more {
     display: flex;
     align-items: center;
+    gap: 2px;
+    min-height: var(--facet-row);
+    padding: 4px 8px 4px 32px;
+    font-size: 0.8125rem;
+}
+
+.tvbo-kg-container .sidebar .facet-more {
+    color: var(--facet-accent);
+}
+
+.tvbo-kg-container .facet-note {
+    margin: 0;
+    color: var(--facet-muted);
+    font-size: 0.8125rem;
+}
+
+.tvbo-kg-container .facet-note:not(:empty) {
+    padding: 2px 8px 4px;
+}
+
+.tvbo-kg-container .facet-field {
+    width: 100%;
+    min-width: 0;
+    min-height: var(--facet-row);
+    padding: 3px 8px;
+    border: 1px solid #8a93a0;
+    border-radius: 8px;
+    background: #fff;
+    color: var(--facet-ink);
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.tvbo-kg-container .facet-field::placeholder {
+    color: var(--facet-muted);
+    opacity: 1;
+}
+
+.tvbo-kg-container .facet-field.is-set {
+    border-color: var(--facet-accent);
+    background: var(--facet-active);
+}
+
+.tvbo-kg-container .facet-field:focus-visible {
+    outline: 2px solid var(--facet-accent);
+    outline-offset: -1px;
+}
+
+.tvbo-kg-container .facet-content > .facet-field {
+    width: calc(100% - 8px);
+    margin: 2px 0 4px 8px;
+}
+
+/* Each end of a range has a line of its own, so a long number or a date is shown whole. */
+.tvbo-kg-container .facet-ends {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
     gap: 6px;
-    padding: 10px 16px 6px;
-    font-size: 0.875rem;
-    font-weight: 600;
-    color: #5b6370;
-    margin-top: 8px;
+    padding: 2px 0 2px 8px;
+    color: var(--facet-muted);
+    font-size: 0.8125rem;
 }
 
-/* Property Facets — visually subordinate to the main facets */
-.tvbo-kg-container .facet-group.property-facet {
-    margin-bottom: 10px;
+.tvbo-kg-container .facet-ends label {
+    display: contents;
 }
 
-.tvbo-kg-container .facet-group.property-facet .facet-header {
-    padding: 10px 16px 4px;
+/* Two sliders on one track: only their thumbs take the pointer, and the coloured part lies between them. */
+.tvbo-kg-container .facet-slider {
+    --thumb: 18px;
+    --track: calc(100% - var(--thumb));
+    position: relative;
+    height: var(--facet-row);
+    margin-left: 8px;
+    color: var(--facet-muted);
 }
 
-.tvbo-kg-container .facet-group.property-facet .facet-title {
-    font-size: 0.875rem;
-    color: #1d1d1f;
+.tvbo-kg-container .facet-slider.is-set {
+    color: var(--facet-accent);
 }
 
-.tvbo-kg-container .facet-group.property-facet .facet-content {
-    max-height: 200px;
-    overflow-y: auto;
+.tvbo-kg-container .facet-slider::before,
+.tvbo-kg-container .facet-slider::after {
+    content: "";
+    position: absolute;
+    top: calc(50% - 2px);
+    left: calc(var(--thumb) / 2);
+    width: var(--track);
+    height: 4px;
+    border-radius: 2px;
+    background: var(--facet-line);
+}
+
+.tvbo-kg-container .facet-slider::after {
+    left: calc(var(--thumb) / 2 + var(--track) * var(--low));
+    width: calc(var(--track) * max(0, var(--high) - var(--low)));
+    background: currentColor;
+}
+
+.tvbo-kg-container .facet-slider input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    z-index: 1;
+    appearance: none;
+    background: none;
+    color: inherit;
+    pointer-events: none;
+}
+
+.tvbo-kg-container .facet-slider ::-webkit-slider-thumb {
+    width: var(--thumb);
+    height: var(--thumb);
+    border: 2px solid currentColor;
+    border-radius: 50%;
+    appearance: none;
+    background: #fff;
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+.tvbo-kg-container .facet-slider ::-moz-range-thumb {
+    box-sizing: border-box;
+    width: var(--thumb);
+    height: var(--thumb);
+    border: 2px solid currentColor;
+    border-radius: 50%;
+    background: #fff;
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+.tvbo-kg-container .facet-slider input:focus-visible {
+    outline: 0;
+}
+
+.tvbo-kg-container .facet-slider input:focus-visible::-webkit-slider-thumb {
+    outline: 2px solid var(--facet-accent);
+    outline-offset: 2px;
+}
+
+.tvbo-kg-container .facet-slider input:focus-visible::-moz-range-thumb {
+    outline: 2px solid var(--facet-accent);
+    outline-offset: 2px;
+}
+
+/* A yes-or-no filter, drawn like the list and graph switch. */
+.tvbo-kg-container .facet-choices {
+    display: flex;
+    gap: 2px;
+    margin: 2px 0 4px 8px;
+    padding: 2px;
+    border-radius: 10px;
+    background: #e8e8ed;
+}
+
+.tvbo-kg-container .facet-choice {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: calc(var(--facet-row) - 4px);
+    margin: 0;
+    padding: 0 6px;
+    border-radius: 8px;
+    font-size: 0.8125rem;
+    cursor: pointer;
+}
+
+.tvbo-kg-container .facet-choice:has(:checked) {
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+    color: var(--facet-accent);
+    font-weight: 500;
+}
+
+@media (forced-colors: active) {
+    .tvbo-kg-container .facet-choice:has(:checked) {
+        outline: 2px solid Highlight;
+    }
+}
+
+.tvbo-kg-container .facet-choice:has(:focus-visible) {
+    outline: 2px solid var(--facet-accent);
+}
+
+.tvbo-kg-container .facet-choice input {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
 }
 
 /* Results Area */
@@ -335,18 +605,6 @@
     font-size: 11px;
     margin: 2px 4px 2px 0;
     border: 1px solid transparent;
-}
-
-.tvbo-kg-container .facet-type-icon {
-    display: inline-grid;
-    place-items: center;
-    flex: none;
-    width: 22px;
-    height: 22px;
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--kg-accent) 22%, #fff);
-    color: #1d1d1f;
-    font-size: 0.6875rem;
 }
 
 /* No Results */
@@ -526,20 +784,46 @@
 }
 
 /* Responsive */
-@media (max-width: 900px) {
+@media (max-width: 720px) {
     .tvbo-kg-container .main-content {
         flex-direction: column;
     }
 
     .tvbo-kg-container .sidebar {
         width: 100%;
-        flex: none;
+        padding: 16px 16px 0;
         position: static;
         max-height: none;
-        border-right: none;
-        border-bottom: 1px solid #e2e8f0;
     }
 
+    .tvbo-kg-container .results-area {
+        padding: 16px;
+    }
+}
+
+@media (pointer: coarse) {
+    .tvbo-kg-container .sidebar,
+    .tvbo-kg-container .facet-nested {
+        --facet-row: 44px;
+        --facet-slot: 44px;
+    }
+
+    .tvbo-kg-container .facet-slider {
+        --thumb: 28px;
+    }
+
+    .tvbo-kg-container .facet-field {
+        font-size: 1rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tvbo-kg-container .facet-chevron {
+        transition: none;
+    }
+}
+
+@media (max-width: 900px) {
     .tvbo-kg-container .results-header {
         flex-direction: column;
         gap: 12px;

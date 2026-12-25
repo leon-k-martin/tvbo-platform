@@ -9,23 +9,26 @@ if (typeof window.KGComponents === 'undefined') {
     window.KGComponents = {};
 }
 
+const NARROW_SCREEN = '(max-width: 720px)'; // the width at which kg_browser.css puts the filters above the results
+const FEW_VALUES = 5; // a filter shows this many values at once
+const BROWSED_VALUES = 10; // a longer list is searched, not unfolded
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const CHEVRON = '<svg class="facet-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
+
 class KnowledgeGraphBrowser {
     constructor() {
         console.log('🏗️ KnowledgeGraphBrowser constructor called');
         this.originalData = [];
         this.schema = null;
         this.classSchemas = null; // Class schemas from Pydantic models
-        this.currentFilters = {};
+        this.facets = []; // the filter panel: see buildFacet
         this.currentQuery = '';
-        this.collapsedFacets = new Set();
         this.lastResultIndices = [];
         this.currentSort = 'relevance';
         this.currentModalItem = null;
         this.searchIndex = new Map();
-        this.facetIndex = {};
         this.currentView = 'list'; // 'list' or 'graph'
         this.graphViz = null;
-        this._previousSelectedTypes = []; // Track type selection changes
 
         // Initialize modular components (with fallbacks)
         if (window.KGComponents.DetailPanel) {
@@ -49,11 +52,9 @@ class KnowledgeGraphBrowser {
             console.log('📚 Building search index...');
             this.searchIndex = this.buildSearchIndex();
             console.log('✅ Search index built:', this.searchIndex.size, 'tokens');
-            console.log('🏷️ Building facet index...');
-            this.facetIndex = this.buildFacetIndex();
-            console.log('✅ Facet index built');
-            // Check for search query in URL (from header search) — must run before
-            // setupEventListeners so the hero input init block sees this.currentQuery
+            this.facets = this.schema.facets.map(facet => this.buildFacet(facet.field, facet.label, this.originalData.keys(), facet.type));
+            document.getElementById('facetsSidebar')?.replaceChildren(...this.facets.map(facet => this.renderFacet(facet)));
+            // The header search's query is read before setupEventListeners, whose hero input shows this.currentQuery.
             const urlParams = new URLSearchParams(window.location.search);
             const queryFromUrl = urlParams.get('q');
             if (queryFromUrl) {
@@ -155,54 +156,71 @@ class KnowledgeGraphBrowser {
         return index;
     }
 
-    buildFacetIndex() {
-        // Index all schema-defined facets AND all properties from class schemas
-        const fieldsToIndex = new Map(); // field -> type ('string' or 'array')
-
-        // Schema-defined facets
-        this.schema.facets.forEach(facet => {
-            fieldsToIndex.set(facet.field, facet.type);
-        });
-
-        // All property fields from class schemas
-        if (this.classSchemas) {
-            for (const schema of Object.values(this.classSchemas)) {
-                for (const fieldName of Object.keys(schema.properties)) {
-                    if (!fieldsToIndex.has(fieldName)) {
-                        fieldsToIndex.set(fieldName, 'string');
-                    }
-                }
+    /**
+     * A filter over the records *indices*: the *field*, its *label*, the kind of its values, the widget that shows it, how many records are `missing` a value, and one option per value holding the records that have it.
+     *
+     * An option of the class filter holds that class's own filters in `facets`, built the same way. A range has its ends in `from` and `to`, null for an open end, and checks the options between them. Numbers and dates run from the lowest up, Yes comes before No, and text runs from the most common value down.
+     */
+    buildFacet(field, label, indices, type) {
+        const byValue = new Map();
+        let missing = 0;
+        for (const idx of indices) {
+            const values = this.readValues(this.originalData[idx][field], type);
+            if (!values.length) missing += 1;
+            for (const value of values) {
+                if (!byValue.has(value)) byValue.set(value, { value, label: type === 'boolean' ? KGTypes.format(field, value) : this.shortLink(String(value)), items: new Set(), facets: [], checked: false });
+                byValue.get(value).items.add(idx);
             }
         }
-
-        console.log('Building facet index for fields:', [...fieldsToIndex.keys()]);
-        const index = {};
-        fieldsToIndex.forEach((type, field) => {
-            index[field] = new Map();
-            this.originalData.forEach((item, idx) => {
-                const value = item[field];
-                if (value === undefined || value === null || value === '') return;
-
-                if (type === 'array' || Array.isArray(value)) {
-                    const arr = Array.isArray(value) ? value : [value];
-                    arr.forEach(val => {
-                        if (val !== undefined && val !== null && val !== '') {
-                            const key = String(val);
-                            if (!index[field].has(key)) index[field].set(key, new Set());
-                            index[field].get(key).add(idx);
-                        }
-                    });
-                } else {
-                    const key = String(value);
-                    if (!index[field].has(key)) index[field].set(key, new Set());
-                    index[field].get(key).add(idx);
-                }
+        const options = [...byValue.values()];
+        const kind = options.every(option => ISO_DATE.test(option.value)) ? 'date' : type;
+        const ascending = (a, b) => (a.value < b.value ? -1 : 1);
+        options.sort({ number: ascending, date: ascending, boolean: (a, b) => b.value - a.value }[kind] || ((a, b) => b.items.size - a.items.size));
+        if (field === 'type') {
+            options.forEach(option => {
+                option.type = KGTypes.get(option.value);
+                option.label = option.type.label;
+                option.facets = this.buildClassFacets(option);
             });
-            if (index[field].size > 0) {
-                console.log(`Facet ${field} indexed with`, index[field].size, 'unique values');
-            }
-        });
-        return index;
+        }
+        return { field, label, kind, options, missing, widget: this.pickWidget(kind, options), from: null, to: null };
+    }
+
+    /** The values a record gives in a field of the schema type *type*: a number stored as 0 counts as not given, because the platform reads an empty number field as 0, and a text of several lines is a list with one value per line. */
+    readValues(raw, type) {
+        const values = [raw ?? []].flat();
+        if (type === 'boolean') return values;
+        return type === 'number' ? values.filter(Boolean) : values.flatMap(KGTypes.lines);
+    }
+
+    /**
+     * The widget for a property, from the *kind* of its values and the values found (*options*), or null for no filter. The property's name plays no part, and the first rule that fits decides:
+     *
+     * - Fewer than two different values: no filter.
+     * - Yes or no: one choice between Any, Yes and No.
+     * - Numbers or dates with more than five different values: a range with two fields and a slider that stops at each value found; once it is set, records without a value are left out, and the panel says how many.
+     * - Values that group the records, at least two records to a value on average: checkboxes, numbers and dates from the lowest up, text from the most common value down. Six values are all shown; of more, the first five, with the rest behind an "N more" button up to ten values and found by a text field beyond ten.
+     * - Everything else, such as names, identifiers, addresses and free text: no filter, the search covers it.
+     */
+    pickWidget(kind, options) {
+        if (options.length < 2) return null;
+        if (kind === 'boolean') return 'choice';
+        if (['number', 'date'].includes(kind) && options.length > FEW_VALUES) return 'range';
+        return options.reduce((n, option) => n + option.items.size, 0) >= 2 * options.length ? 'checkboxes' : null;
+    }
+
+    /** The filters of one class: its properties that get a widget, without those the general filters cover and the platform's record number. */
+    buildClassFacets({ value, items }) {
+        const elsewhere = new Set([...this.schema.facets.map(facet => facet.field), 'record_id']);
+        return Object.entries(this.classSchemas[value]?.properties || {})
+            .filter(([field]) => !elsewhere.has(field))
+            .map(([field, { type }]) => this.buildFacet(field, KGTypes.label(field), items, type))
+            .filter(facet => facet.widget);
+    }
+
+    /** A web address as its last part, so two files of one repository read differently; any other text as it is. */
+    shortLink(text) {
+        return /^https?:\/\/\S+$/.test(text) ? text.split('/').filter(Boolean).pop() : text;
     }
 
     setupEventListeners() {
@@ -213,14 +231,6 @@ class KnowledgeGraphBrowser {
         const heroForm = document.getElementById('kgHeroSearchForm');
         const heroClear = document.getElementById('kgHeroSearchClear');
 
-        const syncQuery = (value) => {
-            this.currentQuery = value;
-            if (searchBox && searchBox.value !== value) searchBox.value = value;
-            if (heroInput && heroInput.value !== value) heroInput.value = value;
-            if (heroForm) heroForm.classList.toggle('has-value', !!value);
-            this.search();
-        };
-
         // Initialise hero input from currentQuery (set from URL ?q=)
         if (heroInput && this.currentQuery) {
             heroInput.value = this.currentQuery;
@@ -230,31 +240,31 @@ class KnowledgeGraphBrowser {
         if (heroInput) {
             heroInput.addEventListener('input', (e) => {
                 clearTimeout(searchTimeout);
-                searchTimeout = setTimeout(() => syncQuery(e.target.value), 150);
+                searchTimeout = setTimeout(() => this.setQuery(e.target.value), 150);
             });
         }
         if (heroForm) {
             heroForm.addEventListener('submit', (e) => {
                 e.preventDefault();
-                if (heroInput) syncQuery(heroInput.value);
+                if (heroInput) this.setQuery(heroInput.value);
             });
         }
         if (heroClear) {
-            heroClear.addEventListener('click', () => syncQuery(''));
+            heroClear.addEventListener('click', () => this.setQuery(''));
         }
 
         // Prevent form submission on KG browser page - use live search instead
         if (searchForm) {
             searchForm.addEventListener('submit', (e) => {
                 e.preventDefault();
-                if (searchBox) syncQuery(searchBox.value);
+                if (searchBox) this.setQuery(searchBox.value);
             });
         }
 
         if (searchBox) {
             searchBox.addEventListener('input', (e) => {
                 clearTimeout(searchTimeout);
-                searchTimeout = setTimeout(() => syncQuery(e.target.value), 150);
+                searchTimeout = setTimeout(() => this.setQuery(e.target.value), 150);
             });
         }
 
@@ -265,10 +275,6 @@ class KnowledgeGraphBrowser {
                 e.preventDefault();
                 history.pushState(null, '', openLink.getAttribute('href'));
                 this.openFromUrl(new URL(openLink.href).searchParams.get('open'));
-            } else if (e.target.closest('.facet-item')) {
-                this.handleFacetClick(e.target.closest('.facet-item'));
-            } else if (e.target.closest('.facet-header')) {
-                this.handleFacetToggle(e.target.closest('.facet-header'));
             } else if (e.target.closest('.result-card')) {
                 const card = e.target.closest('.result-card');
                 const idxRaw = card?.dataset?.idx;
@@ -367,8 +373,7 @@ class KnowledgeGraphBrowser {
             if (window.KnowledgeGraphVisualization) {
                 this.graphViz = new window.KnowledgeGraphVisualization();
                 // Pass filtered item IDs to the graph (null = show all)
-                const hasActiveFilters = this.currentQuery || Object.keys(this.currentFilters).length > 0;
-                this.graphViz.setFilteredItems(hasActiveFilters ? this.getFilteredItemIds() : null);
+                this.graphViz.setFilteredItems(this.isFiltered() ? this.getFilteredItemIds() : null);
                 await this.graphViz.init();
             }
         }
@@ -388,91 +393,66 @@ class KnowledgeGraphBrowser {
         });
     }
 
-    handleFacetClick(facetItem) {
-        const filterKey = facetItem.dataset.filter;
-        const value = facetItem.dataset.value;
+    /** Whether a search text or a filter narrows the records. */
+    isFiltered() {
+        return Boolean(this.currentQuery) || this.facets.some(this.isSet);
+    }
 
-        if (!this.currentFilters[filterKey]) {
-            this.currentFilters[filterKey] = [];
-        }
+    /** Whether *facet* narrows the records: it has a checked value or a range, which may hold no value at all. */
+    isSet(facet) {
+        return facet.from !== null || facet.to !== null || facet.options.some(option => option.checked);
+    }
 
-        const index = this.currentFilters[filterKey].indexOf(value);
-        if (index > -1) {
-            this.currentFilters[filterKey].splice(index, 1);
-            if (this.currentFilters[filterKey].length === 0) {
-                delete this.currentFilters[filterKey];
-            }
-        } else {
-            this.currentFilters[filterKey].push(value);
-        }
-
-        // When the type filter changes, clear property filters that no longer apply
-        if (filterKey === 'type') {
-            this._cleanupPropertyFilters();
-        }
-
+    /** Search for *value* and show it in both search fields. */
+    setQuery(value) {
+        this.currentQuery = value;
+        ['searchBox', 'kgHeroSearchInput'].forEach(id => {
+            const input = document.getElementById(id);
+            if (input && input.value !== value) input.value = value;
+        });
+        document.getElementById('kgHeroSearchForm')?.classList.toggle('has-value', Boolean(value));
         this.search();
     }
 
-    /**
-     * Remove property filters that don't belong to any currently selected type.
-     */
-    _cleanupPropertyFilters() {
-        const selectedTypes = this.currentFilters['type'] || [];
-        const schemaFacetFields = new Set(this.schema.facets.map(f => f.field));
-        if (selectedTypes.length === 0) {
-            // No types selected — remove all property filters
-            this._removeAllPropertyFilters();
-            return;
-        }
-        // Collect all valid property field names for selected types
-        const validFields = new Set();
-        selectedTypes.forEach(type => {
-            const schema = this.classSchemas?.[type];
-            if (schema) {
-                Object.keys(schema.properties).forEach(f => validFields.add(f));
-            }
-        });
-        // Remove filters for fields not in any selected type
-        Object.keys(this.currentFilters).forEach(key => {
-            if (!schemaFacetFields.has(key) && !validFields.has(key)) {
-                delete this.currentFilters[key];
-            }
+    /** Set *option* and show or hide the filters nested under it; an option that is cleared clears those too. */
+    setOption(option, checked) {
+        option.checked = checked;
+        option.setOpen?.(checked);
+        if (!checked) this.clearFacets(option.facets);
+    }
+
+    /** Set the range of *facet*; an end at or past the outermost value is open. */
+    setRange(facet, from, to) {
+        facet.from = from > facet.options[0].value ? from : null;
+        facet.to = to < facet.options.at(-1).value ? to : null;
+        const set = facet.from !== null || facet.to !== null;
+        facet.options.forEach(option => {
+            option.checked = set && (facet.from === null || option.value >= facet.from) && (facet.to === null || option.value <= facet.to);
         });
     }
 
-    /**
-     * Remove all property-level filters (keep only schema-defined facets).
-     */
-    _removeAllPropertyFilters() {
-        const schemaFields = new Set(this.schema.facets.map(f => f.field));
-        Object.keys(this.currentFilters).forEach(key => {
-            if (!schemaFields.has(key)) {
-                delete this.currentFilters[key];
-            }
+    clearFacets(facets) {
+        facets.forEach(facet => {
+            facet.from = facet.to = null;
+            facet.options.forEach(option => this.setOption(option, false));
+            facet.find?.('');
         });
     }
 
-    handleFacetToggle(header) {
-        const group = header.parentElement;
-        const field = group.dataset.field;
-        if (this.collapsedFacets.has(field)) {
-            this.collapsedFacets.delete(field);
-            group.classList.remove('collapsed');
-        } else {
-            this.collapsedFacets.add(field);
-            group.classList.add('collapsed');
-        }
+    /** Search again after *facet* was set; a filter nested under the option *parent* checks that option too. */
+    applyFacet(facet, parent) {
+        if (parent && this.isSet(facet)) parent.checked = true;
+        this.search();
     }
 
     clearAllFilters() {
-        this.currentFilters = {};
-        this.currentQuery = '';
-        const searchBox = document.getElementById('searchBox');
-        if (searchBox) {
-            searchBox.value = '';
-        }
-        this.search();
+        this.clearFacets(this.facets);
+        this.setQuery('');
+    }
+
+    /** Whether the record *idx* passes *facets*, leaving out the filter *except*: one checked value of each filter is enough, and the filters nested under a value narrow only the records with that value. */
+    matches(idx, facets, except = null) {
+        return facets.every(facet => facet === except || !this.isSet(facet) || facet.options.some(option => option.checked && option.items.has(idx) && this.matches(idx, option.facets)));
     }
 
     search() {
@@ -506,19 +486,8 @@ class KnowledgeGraphBrowser {
             results = new Set(this.originalData.map((_, idx) => idx));
         }
 
-        // Apply filters
-        Object.entries(this.currentFilters).forEach(([field, values]) => {
-            if (values && values.length > 0) {
-                const matchingIndices = new Set();
-                values.forEach(value => {
-                    const indices = this.facetIndex[field]?.get(value);
-                    if (indices) {
-                        indices.forEach(idx => matchingIndices.add(idx));
-                    }
-                });
-                results = new Set([...results].filter(idx => matchingIndices.has(idx)));
-            }
-        });
+        this.updateFacets(this.facets, results);
+        results = new Set([...results].filter(idx => this.matches(idx, this.facets)));
 
         const resultItems = [...results].map(idx => this.originalData[idx]);
         this.lastResultIndices = [...results];
@@ -526,17 +495,11 @@ class KnowledgeGraphBrowser {
         const endTime = performance.now();
         const searchTime = (endTime - startTime).toFixed(2);
 
-        this.renderFacets(results);
         this.renderResults(resultItems);
 
         // Update graph if it's currently visible
         if (this.currentView === 'graph' && this.graphViz) {
-            const hasActiveFilters = this.currentQuery || Object.keys(this.currentFilters).length > 0;
-            if (hasActiveFilters) {
-                this.graphViz.setFilteredItems(this.getFilteredItemIds());
-            } else {
-                this.graphViz.setFilteredItems(null); // Show all
-            }
+            this.graphViz.setFilteredItems(this.isFiltered() ? this.getFilteredItemIds() : null);
             this.graphViz.applyFilters();
         }
 
@@ -546,199 +509,228 @@ class KnowledgeGraphBrowser {
         }
     }
 
-    renderFacets(currentResults) {
-        const facetsSidebar = document.getElementById('facetsSidebar');
-        if (!facetsSidebar) return;
-        facetsSidebar.innerHTML = '';
-
-        // Render standard schema-defined facets (Class, Tags, etc.)
-        this.schema.facets.forEach(facet => {
-            const group = this._buildFacetGroup(facet, currentResults, this.originalData);
-            if (group) facetsSidebar.appendChild(group);
-        });
-
-        // Render dynamic property facets based on selected types
-        const selectedTypes = this.currentFilters['type'] || [];
-        if (selectedTypes.length > 0 && this.classSchemas) {
-            // For each selected type, build property facets
-            selectedTypes.forEach(typeKey => {
-                const classSchema = this.classSchemas[typeKey];
-                if (!classSchema) return;
-
-                const classAllItems = [];
-                const classAllIndices = [];
-                this.originalData.forEach((item, idx) => {
-                    if (item.type === typeKey) {
-                        classAllItems.push(item);
-                        classAllIndices.push(idx);
-                    }
-                });
-                if (classAllItems.length === 0) return;
-
-                const propsWithValues = this._getFilterableProperties(typeKey, classSchema, classAllIndices);
-                if (propsWithValues.length === 0) return;
-
-                // Section header for this class
-                const sectionHeader = document.createElement('div');
-                sectionHeader.className = 'property-section-header';
-                const classLabel = KGTypes.get(typeKey).label;
-                sectionHeader.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg> ${KGComponents.escapeHtml(classLabel)}`;
-                facetsSidebar.appendChild(sectionHeader);
-
-                propsWithValues.forEach(({ fieldName, propSchema }) => {
-                    const facetDef = {
-                        field: fieldName,
-                        label: KGTypes.label(fieldName),
-                        type: 'string',
-                    };
-                    // Count facet values only within this class.
-                    const group = this._buildFacetGroup(facetDef, currentResults, classAllItems);
-                    if (group) {
-                        group.classList.add('property-facet');
-                        facetsSidebar.appendChild(group);
-                    }
-                });
-            });
-        }
+    /** Let *button* open and close a part of the panel through *show*, and return the function that sets it. */
+    disclose(button, open, show) {
+        const setOpen = value => {
+            button.setAttribute('aria-expanded', value);
+            show(value);
+        };
+        button.addEventListener('click', () => setOpen(button.getAttribute('aria-expanded') !== 'true'));
+        setOpen(open);
+        return setOpen;
     }
 
-    /**
-     * Determine which properties of a class are worth showing as facets.
-     * A property is filterable if the selected class has values for it.
-     */
-    _getFilterableProperties(typeKey, classSchema, typeItemIndices) {
-        const result = [];
-        // Fields already handled as top-level facets
-        const skipFields = new Set(this.schema.facets.map(f => f.field));
-        // Fields that are inherently non-filterable (unique per record or displayed elsewhere)
-        const blacklist = new Set([
-            'description', 'label', 'name', 'record_id', 'id',
-            'title', 'summary', 'notes', 'comment', 'url', 'uri',
-            'image', 'icon', 'thumbnail', 'path', 'filename',
-        ]);
+    /** The panel's element for *facet*: a header that folds it and its widget; *parent* is the option it is nested under. */
+    renderFacet(facet, parent = null) {
+        const group = document.createElement('div');
+        group.className = 'facet-group';
+        group.setAttribute('role', 'group');
+        group.setAttribute('aria-label', parent ? `${parent.label}: ${facet.label}` : facet.label);
+        group.innerHTML = `
+            <button type="button" class="facet-header"><span class="facet-title">${KGComponents.escapeHtml(facet.label)}</span><span class="facet-summary"></span>${CHEVRON}</button>
+            <div class="facet-content"></div>
+        `;
+        const [header, content] = group.children;
+        facet.summary = header.querySelector('.facet-summary');
+        this.disclose(header, Boolean(parent) || !window.matchMedia(NARROW_SCREEN).matches, open => { content.hidden = !open; });
+        if (facet.widget === 'range') this.renderRange(facet, parent, content);
+        else if (facet.widget === 'choice') this.renderChoice(facet, parent, content);
+        else this.renderCheckboxes(facet, parent, content);
+        return group;
+    }
 
-        const totalItems = typeItemIndices.length;
+    /** Fill *content* with a row per option of *facet*; under an option *parent*, a long list is cut to its first values and the rest is behind a button or found by text. */
+    renderCheckboxes(facet, parent, content) {
+        const list = document.createElement('ul');
+        list.className = 'facet-list';
+        list.setAttribute('role', 'list');
+        list.append(...facet.options.map(option => this.renderOption(option, facet, parent)));
+        content.append(list);
 
-        for (const [fieldName, propSchema] of Object.entries(classSchema.properties)) {
-            if (skipFields.has(fieldName)) continue;
-            if (blacklist.has(fieldName)) continue;
+        const extra = parent ? [...list.children].slice(FEW_VALUES) : [];
+        if (extra.length < 2) return;
+        extra.forEach(row => row.classList.add('facet-extra'));
+        if (facet.options.length > BROWSED_VALUES) {
+            this.renderFind(facet, list);
+            return;
+        }
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'facet-more';
+        more.innerHTML = `${extra.length} more ${CHEVRON}`;
+        this.disclose(more, false, open => list.classList.toggle('is-cut', !open));
+        content.append(more);
+    }
 
-            // Count unique values
-            const uniqueValues = new Set();
-            typeItemIndices.forEach(idx => {
-                const item = this.originalData[idx];
-                const val = item[fieldName];
-                if (val !== undefined && val !== null && val !== '') {
-                    uniqueValues.add(String(val));
+    /** Put a text field above *list* that shows every value of *facet* holding the text, and the first values when it is empty; a checked value stays listed. */
+    renderFind(facet, list) {
+        const input = document.createElement('input');
+        input.type = 'search';
+        input.className = 'facet-field';
+        input.placeholder = `Find in ${facet.options.length} values`;
+        input.setAttribute('aria-label', input.placeholder);
+        const note = document.createElement('p');
+        note.className = 'facet-note';
+        note.setAttribute('role', 'status');
+        facet.find = (text = input.value) => {
+            const query = text.trim().toLowerCase();
+            const hits = facet.options.filter(option => String(option.value).toLowerCase().includes(query));
+            input.value = text;
+            list.classList.toggle('is-cut', !query);
+            facet.options.forEach(option => { option.row.parentElement.hidden = !hits.includes(option) && !option.checked; });
+            note.textContent = hits.length ? '' : 'No value matches.';
+        };
+        input.addEventListener('input', () => facet.find());
+        facet.find();
+        list.before(input);
+        list.after(note);
+    }
+
+    /** Fill *content* with one choice between Any and each option of *facet*. */
+    renderChoice(facet, parent, content) {
+        const choices = document.createElement('div');
+        choices.className = 'facet-choices';
+        const inputs = [{ label: 'Any' }, ...facet.options].map(option => {
+            const choice = document.createElement('label');
+            choice.className = 'facet-choice';
+            choice.innerHTML = `<input type="radio">${option.label}<span class="facet-count"></span>`;
+            const input = choice.firstElementChild;
+            input.name = `${parent.label}: ${facet.label}`;
+            input.addEventListener('change', () => {
+                facet.options.forEach(other => this.setOption(other, other === option));
+                this.applyFacet(facet, parent);
+            });
+            Object.assign(option, { row: choice, input, count: choice.lastElementChild });
+            choices.append(choice);
+            return input;
+        });
+        facet.refresh = () => { inputs[0].checked = !this.isSet(facet); };
+        content.append(choices);
+    }
+
+    /** Fill *content* with the range of *facet*: a field for each end, a slider with one stop per value found, so a few very large values leave the small ones reachable, and how many records a range leaves out. */
+    renderRange(facet, parent, content) {
+        const { options, missing } = facet;
+        const last = options.length - 1;
+        const attributes = `type="${facet.kind}" step="any" min="${options[0].value}" max="${options[last].value}"`;
+        content.innerHTML = `
+            <div class="facet-ends">
+                <label>From<input class="facet-field" ${attributes}></label>
+                <label>To<input class="facet-field" ${attributes}></label>
+            </div>
+            <div class="facet-slider">
+                <input type="range" max="${last}" aria-label="From">
+                <input type="range" max="${last}" aria-label="To">
+            </div>
+            ${missing ? `<p class="facet-note">A range leaves out the ${missing} with no value.</p>` : ''}
+        `;
+        const fields = [...content.querySelectorAll('.facet-field')];
+        const slider = content.querySelector('.facet-slider');
+        const [low, high] = slider.children;
+        const read = field => (facet.kind === 'number' && field.value ? Number(field.value) : field.value || null);
+        let edited = null; // a date field loses document.activeElement between its parts, but gets no blur
+
+        facet.refresh = () => {
+            const ends = [facet.from ?? options[0].value, facet.to ?? options[last].value];
+            fields.forEach((field, i) => {
+                if (field !== edited) field.value = ends[i];
+                field.classList.toggle('is-set', [facet.from, facet.to][i] !== null);
+            });
+            const stops = [options.findIndex(option => option.value >= ends[0]), options.findLastIndex(option => option.value <= ends[1])];
+            low.value = stops[0] < 0 ? last : stops[0];
+            high.value = Math.max(stops[1], 0);
+            [low, high].forEach((input, i) => input.setAttribute('aria-valuetext', ends[i]));
+            low.style.zIndex = low.value > last / 2 ? 2 : 1; // two thumbs on the last stop leave the lower one on top, so it can move back
+            slider.classList.toggle('is-set', this.isSet(facet));
+            slider.style.setProperty('--low', low.value / last);
+            slider.style.setProperty('--high', high.value / last);
+        };
+        fields.forEach((field, i) => {
+            field.addEventListener('change', () => {
+                this.setRange(facet, i ? facet.from : read(field), i ? read(field) : facet.to);
+                this.applyFacet(facet, parent);
+            });
+            field.addEventListener('focus', () => { edited = field; });
+            field.addEventListener('blur', event => {
+                edited = null;
+                if (fields.includes(event.relatedTarget)) return;
+                if (facet.from !== null && facet.to !== null && facet.from > facet.to) {
+                    this.setRange(facet, facet.to, facet.from);
+                    this.search();
                 }
+                facet.refresh();
             });
-
-            // Skip if no values, only one distinct value, or mostly unique (>80% unique)
-            if (uniqueValues.size <= 1) continue;
-            if (totalItems > 5 && uniqueValues.size / totalItems > 0.8) continue;
-
-            result.push({ fieldName, propSchema, values: uniqueValues });
-        }
-        return result;
+        });
+        [low, high].forEach(input => {
+            input.addEventListener('input', () => {
+                input.value = input === low ? Math.min(low.value, high.value) : Math.max(low.value, high.value);
+                const { value } = options[input.value];
+                this.setRange(facet, input === low ? value : facet.from, input === low ? facet.to : value);
+                facet.refresh();
+            });
+            input.addEventListener('change', () => this.applyFacet(facet, parent));
+        });
     }
 
-    /**
-     * Build a single facet group element.
-     */
-    _buildFacetGroup(facet, currentResults, allData) {
-        // Get all possible values from the full dataset
-        const allFacetValues = new Map();
-        allData.forEach((item) => {
-            const value = item[facet.field];
-            if (facet.type === 'array' && Array.isArray(value)) {
-                value.forEach(val => {
-                    if (val) {
-                        const key = String(val);
-                        if (!allFacetValues.has(key)) allFacetValues.set(key, 0);
-                    }
-                });
-            } else if (value !== undefined && value !== null && value !== '') {
-                const key = String(value);
-                if (!allFacetValues.has(key)) allFacetValues.set(key, 0);
-            }
+    /** The row of *option*: checkbox, type icon if it is a class, label and count, and the filters nested under it behind a button. */
+    renderOption(option, facet, parent) {
+        const row = document.createElement('li');
+        const label = KGComponents.escapeHtml(option.label).replace(/_/g, '_<wbr>');
+        const icon = option.type ? `<span class="facet-type-icon" style="--kg-accent:${option.type.color}"><i class="${option.type.icon}" aria-hidden="true"></i></span>` : '';
+        row.innerHTML = `
+            <div class="facet-row">
+                <label class="facet-item"><input type="checkbox" class="facet-checkbox">${icon}<span class="facet-label" title="${KGComponents.escapeHtml(option.type ? option.label : option.value)}">${label}</span><span class="facet-count"></span></label>
+            </div>
+        `;
+        option.row = row.firstElementChild;
+        option.input = row.querySelector('input');
+        option.count = row.querySelector('.facet-count');
+        option.input.addEventListener('change', () => {
+            this.setOption(option, option.input.checked);
+            this.applyFacet(facet, parent);
         });
-
-        // Count matches in current results
-        currentResults.forEach(idx => {
-            const item = this.originalData[idx];
-            const value = item[facet.field];
-
-            if (facet.type === 'array' && Array.isArray(value)) {
-                value.forEach(val => {
-                    if (val) {
-                        const key = String(val);
-                        allFacetValues.set(key, (allFacetValues.get(key) || 0) + 1);
-                    }
-                });
-            } else if (value !== undefined && value !== null && value !== '') {
-                const key = String(value);
-                allFacetValues.set(key, (allFacetValues.get(key) || 0) + 1);
-            }
-        });
-
-        if (allFacetValues.size === 0) return null;
-
-        const facetGroup = document.createElement('div');
-        facetGroup.className = 'facet-group';
-        facetGroup.dataset.field = facet.field;
-        if (this.collapsedFacets.has(facet.field)) {
-            facetGroup.classList.add('collapsed');
+        if (option.facets.length) {
+            const nested = document.createElement('div');
+            nested.className = 'facet-nested';
+            nested.append(...option.facets.map(facet => this.renderFacet(facet, option)));
+            const expand = document.createElement('button');
+            expand.type = 'button';
+            expand.className = 'facet-expand';
+            expand.setAttribute('aria-label', `Filters for ${option.label}`);
+            expand.innerHTML = CHEVRON;
+            option.setOpen = this.disclose(expand, false, open => { nested.hidden = !open; });
+            option.row.append(expand);
+            row.append(nested);
         }
+        return row;
+    }
 
-        const header = document.createElement('div');
-        header.className = 'facet-header';
-        header.innerHTML = `<span class="facet-title">${facet.label}</span>`;
-        facetGroup.appendChild(header);
-
-        const content = document.createElement('div');
-        content.className = 'facet-content';
-
-        // Sort by total count from full dataset (stable order regardless of current filters)
-        const totalCounts = new Map();
-        allData.forEach((item) => {
-            const value = item[facet.field];
-            if (facet.type === 'array' && Array.isArray(value)) {
-                value.forEach(val => {
-                    if (val) { const key = String(val); totalCounts.set(key, (totalCounts.get(key) || 0) + 1); }
-                });
-            } else if (value !== undefined && value !== null && value !== '') {
-                const key = String(value);
-                totalCounts.set(key, (totalCounts.get(key) || 0) + 1);
-            }
+    /** Show the state of *facets* and, on each option, how many of the records *found* it gives with the other filters as they are; a range shows its ends instead. */
+    updateFacets(facets, found) {
+        facets.forEach(facet => {
+            facet.refresh?.();
+            facet.find?.();
+            facet.summary.textContent = this.summarise(facet);
+            if (facet.widget === 'range') return;
+            facet.options.forEach(option => {
+                const count = [...option.items].filter(idx => found.has(idx) && this.matches(idx, facets, facet) && this.matches(idx, option.facets)).length;
+                option.count.textContent = count;
+                option.input.checked = option.checked;
+                option.input.indeterminate = option.checked && option.facets.some(this.isSet);
+                option.row.classList.toggle('active', option.checked);
+                option.row.classList.toggle('dimmed', !count);
+                this.updateFacets(option.facets, found);
+            });
         });
-        const sortedValues = [...allFacetValues.entries()].sort((a, b) => (totalCounts.get(b[0]) || 0) - (totalCounts.get(a[0]) || 0));
+    }
 
-        sortedValues.forEach(([value, count]) => {
-            const facetItem = document.createElement('div');
-            facetItem.className = 'facet-item';
-            facetItem.dataset.filter = facet.field;
-            facetItem.dataset.value = value;
-
-            const isActive = this.currentFilters[facet.field] &&
-                            this.currentFilters[facet.field].includes(value);
-            if (isActive) facetItem.classList.add('active');
-            if (count === 0 && !isActive) facetItem.classList.add('dimmed');
-
-            const kgType = facet.field === 'type' ? KGTypes.get(value) : null;
-            const displayLabel = kgType ? kgType.label : value;
-            const typeIcon = kgType ? `<span class="facet-type-icon" style="--kg-accent:${kgType.color}"><i class="${kgType.icon}" aria-hidden="true"></i></span>` : '';
-
-            facetItem.innerHTML = `
-                <input type="checkbox" class="facet-checkbox" ${isActive ? 'checked' : ''}>
-                ${typeIcon}<span class="facet-label" title="${KGComponents.escapeHtml(displayLabel)}">${KGComponents.escapeHtml(displayLabel)}</span>
-                <span class="facet-count">${count}</span>
-            `;
-
-            content.appendChild(facetItem);
-        });
-
-        facetGroup.appendChild(content);
-        return facetGroup;
+    /** What *facet* is set to, for its folded header. */
+    summarise(facet) {
+        const { widget, options, from, to } = facet;
+        if (!this.isSet(facet)) return 'Any';
+        if (widget !== 'range') return options.filter(option => option.checked).map(option => option.label).join(', ');
+        if (to === null) return `From ${from}`;
+        return from === null ? `Up to ${to}` : `${from} to ${to}`;
     }
 
     renderResults(items) {
@@ -762,20 +754,14 @@ class KnowledgeGraphBrowser {
             return;
         }
 
-        let sortedItems = items;
+        const cards = items.map((item, i) => ({ item, idx: this.lastResultIndices[i] }));
         if (this.currentSort === 'az' || this.currentSort === 'za') {
-            sortedItems = [...items]
-                .map((it, i) => ({ it, idx: this.lastResultIndices[i] }))
-                .sort((a, b) => {
-                    const ta = String(KGComponents.title(a.it) || '').toLowerCase();
-                    const tb = String(KGComponents.title(b.it) || '').toLowerCase();
-                    const cmp = ta.localeCompare(tb);
-                    return this.currentSort === 'az' ? cmp : -cmp;
-                })
-                .map(x => x.it);
+            const title = card => String(KGComponents.title(card.item) || '').toLowerCase();
+            const direction = this.currentSort === 'az' ? 1 : -1;
+            cards.sort((a, b) => direction * title(a).localeCompare(title(b)));
         }
 
-        resultsGrid.innerHTML = sortedItems.map((item, i) => KGComponents.Card.render(item, this.lastResultIndices[i])).join('');
+        resultsGrid.innerHTML = cards.map(({ item, idx }) => KGComponents.Card.render(item, idx)).join('');
 
         // Typeset LaTeX equations in cards
         if (window.MathJax && window.MathJax.typesetPromise) {

@@ -151,7 +151,7 @@
                     <script>window.MathJax = { tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, processEnvironments: true }, svg: { fontCache: 'global', scale: 1, displayAlign: 'left' } };</script>
                     <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"/>
                     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"/>
-                    <script src="/tvbo/z/src/js/kg_types.js?v=2"/>
+                    <script src="/tvbo/z/src/js/kg_types.js?v=4"/>
                     <script src="/tvbo/z/src/js/kg_components.js?v=7"/>
                     <script src="/tvbo/z/src/js/kg_page.js?v=3"/>
                 </t>
