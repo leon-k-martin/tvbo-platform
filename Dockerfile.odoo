@@ -62,11 +62,11 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 ENV UV_SYSTEM_PYTHON=1 \
     UV_BREAK_SYSTEM_PACKAGES=1
 
-# Latest tvbo from PyPI unless TVBO_VERSION pins it, reinstalled each build because CACHE_BUST sits above the RUN, and the Experiment Builder's editor, tvbo-ui, which TVBO_UI names as pip takes it (a pinned version, a wheel or a commit); without it the build stops, so that no package a stranger publishes under that name gets into the image.
+# Latest tvbo from PyPI unless TVBO_VERSION pins it, reinstalled each build because CACHE_BUST sits above the RUN, and the Experiment Builder's editor, tvbo-ui, which TVBO_UI names as pip takes it (a pinned version, or a wheel in the build context as /context/<file>); without it the build stops, so that no package a stranger publishes under that name gets into the image.
 ARG TVBO_VERSION
 ARG TVBO_UI
 ARG CACHE_BUST
-RUN : "${TVBO_UI:?names the tvbo-ui package to install}" \
+RUN --mount=type=bind,target=/context : "${TVBO_UI:?names the tvbo-ui package to install}" \
     && uv pip install --reinstall typing-extensions holidays "rdflib>=7" pybtex "tvbo${TVBO_VERSION:+==$TVBO_VERSION}" "$TVBO_UI" \
     && python3 -c "from tvbo_ui import STATIC, public; assert all((STATIC / name).is_file() for name in ('index.js', 'explorer.js'))"
 

@@ -12,3 +12,4 @@ odoo-addons/tvbo/security/ir.model.access.csv
 
 # Playwright run artifacts when invoked from the repo root
 /test-results/
+*.whl

@@ -21,6 +21,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The Experiment Builder's editor, from its private repository, as the package Dockerfile.odoo installs.
+      - uses: actions/checkout@v4
+        with:
+          repository: leon-k-martin/tvbo-ui
+          ref: main
+          ssh-key: ${{ secrets.TVBO_UI_KEY }}
+          persist-credentials: false
+          path: tvbo-ui
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Build the editor's package
+        id: editor
+        run: |
+          cd tvbo-ui
+          npm ci
+          npm run build
+          pipx run build --wheel --outdir ..
+          cd ..
+          rm -rf tvbo-ui
+          echo "wheel=$(ls tvbo_ui-*.whl)" >> "$GITHUB_OUTPUT"
+
       - uses: docker/setup-qemu-action@v3
 
       - uses: docker/setup-buildx-action@v3
@@ -50,6 +74,6 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             CACHE_BUST=${{ github.sha }}
-            TVBO_UI=${{ vars.TVBO_UI }}
+            TVBO_UI=/context/${{ steps.editor.outputs.wheel }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

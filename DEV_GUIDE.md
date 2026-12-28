@@ -176,7 +176,7 @@ make restart  # Pulls fresh image from registry
 make update-odoo  # Also upgrades module
 ```
 
-**Note:** CI/CD automatically builds and pushes images on push to `main` or `dev` branches. No manual docker build needed! The build installs the editor package that the GitHub repository variable `TVBO_UI` names, as pip takes it (for example `tvbo-ui==0.1.0`), and stops when the variable is empty.
+**Note:** CI/CD automatically builds and pushes images on push to `main` or `dev` branches. No manual docker build needed! The workflow fetches the Experiment Builder's editor from the private repository `leon-k-martin/tvbo-ui` with the read-only key in the secret `TVBO_UI_KEY`, builds its package and passes it to the image. To build the image yourself, put the package into this folder (`npm run build && uv build --wheel --out-dir ../tvbo-platform` in `tvbo-ui`) and add `--build-arg TVBO_UI=/context/<wheel file>`.
 
 ## 🐛 Troubleshooting
 
