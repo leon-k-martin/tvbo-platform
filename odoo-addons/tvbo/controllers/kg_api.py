@@ -1116,34 +1116,6 @@ class KnowledgeGraphAPI(http.Controller):
 
         return json_response(node_data)
 
-    @http.route('/tvbo/api/kg/ontology/sparql', type='http', auth='public', methods=['GET', 'POST'], csrf=False)
-    @reads_ontology
-    def ontology_sparql(self, **kw):
-        """Execute SPARQL query."""
-        if request.httprequest.method == 'POST':
-            query_string = request.httprequest.data.decode('utf-8')
-        else:
-            query_string = kw.get('query', '')
-
-        if not query_string:
-            return json_response({"error": "Missing 'query' parameter"}, 400)
-
-        api = get_ontology_api()
-        results = api.sparql(query_string, flatten=False)
-
-        serialized = []
-        for row in results:
-            row_data = []
-            for item in row:
-                if hasattr(item, 'iri'):
-                    label = getattr(item, 'label', [item.name])[0] if hasattr(item, 'label') else item.name
-                    row_data.append({"iri": item.iri, "label": label})
-                else:
-                    row_data.append(str(item) if item is not None else None)
-            serialized.append(row_data)
-
-        return json_response({"results": serialized, "count": len(serialized)})
-
     # ===================
     # Graph visualization endpoint
     # ===================
