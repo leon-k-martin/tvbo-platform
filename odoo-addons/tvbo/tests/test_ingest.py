@@ -13,14 +13,15 @@ silently come back:
 
     odoo -u tvbo --test-enable --test-tags /tvbo --stop-after-init
 """
-import math
 from datetime import date
+
+from tvbo_ui import bibliography
 
 from odoo.tests import tagged
 from odoo.tests.common import HttpCase, TransactionCase
 
-from odoo.addons.tvbo.controllers.building_blocks_api import _resolve_record_deep
-from odoo.addons.tvbo.models import bibliography, ingest
+from odoo.addons.tvbo.controllers.records import _resolve_record_deep
+from odoo.addons.tvbo.models import ingest
 from odoo.addons.tvbo.models.ingest import _json_safe, _xmlid
 
 
@@ -65,7 +66,7 @@ class TestBibliography(TransactionCase):
     def test_details_are_plain_text_without_abstract_or_file(self):
         jansen = bibliography.study('Jansen1993')
         self.assertEqual((jansen['venue'], jansen['type']), ('Biological Cybernetics', 'article'))
-        self.assertEqual(bibliography.study('Montbrio2015')['authors'], 'Montbrió, Ernest\nPazó, Diego\nRoxin, Alex')
+        self.assertEqual(ingest.study_details('Montbrio2015')['authors'], 'Montbrió, Ernest\nPazó, Diego\nRoxin, Alex')
         self.assertNotIn('abstract', jansen, 'publishers hold the copyright on abstracts')
         self.assertNotIn('file', bibliography.study('Cabral2011'), 'a local path from a reference manager')
 
@@ -167,6 +168,16 @@ class TestSeedIdempotency(TransactionCase):
         self.assertEqual((study.year, study.authors, study.type), (1995, 'Jansen, Ben H.\nRit, Vincent G.', 'article'))
         self.assertTrue(study.title.startswith('Electroencephalogram and visual evoked potential'))
         self.assertEqual((saved.year, saved.type), (1990, 'article'))
+
+    def test_reseed_refills_the_zeros_an_older_seed_lost(self):
+        from tvbo.data import registry
+        name, zero = next((name, item['name']) for name, path in ingest._entries(registry, 'Dynamics') for item in ingest._items(ingest._ground_truth(str(path), 'Dynamics').get('parameters')) if item.get('value') == 0)
+        parameter = self.env.ref(f"{ingest._INGEST_MODULE}.{_xmlid('Dynamics', name)}").parameters.filtered(lambda parameter: parameter.name == zero)
+        ingest.store_as_given(parameter, {'value': None})
+        self.assertIs(parameter.value, False)
+        self.env['ir.config_parameter'].set_param('tvbo.zeros_refilled', False)
+        ingest._refill_zeros(self.env, registry)
+        self.assertEqual((parameter.value, parameter.value is False), (0, False))
 
     def test_reseed_refills_emptied_exploration_axis_parameters(self):
         experiment = self.env.ref(f"{ingest._INGEST_MODULE}.{_xmlid('SimulationExperiment', 'RWW_BOLD_FC_Optimization')}")

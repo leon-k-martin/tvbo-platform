@@ -5,27 +5,12 @@ review / future work.
 
 ## Done & verified
 
-### Experiment Builder (assemble → validate → YAML)
-- Renamed **Model Builder → Experiment Builder** (navbar, page title, template).
-- `odoo-addons/tvbo/models/pydantic_loader.py` (moved from tvbo, which dropped it in 0.9.2) is the single trustworthy validator: it coerces Odoo's list/object/Text forms to the schema shape, strips file-envelope keys, and (for the DB export) drops platform-only fields via `drop_unknown=True`; tvbo's own models read the keyed-dict YAML. Strict (`extra="forbid"`) so hand-authored input still rejects typos.
-- Backend endpoints all go through `pydantic_loader`: `/experiment/serialize`
-  (assemble→validate→bare YAML), `/experiment/<id>/yaml`, `/experiment/<id>/spec`
-  (validated JSON the builder hydrates from), `/instances/<class>/<id>/spec`
-  (validated single building block, for KG seeding).
-- Frontend assembles a schema-shaped experiment, validates/serializes server-side;
-  live preview shows ✓ valid / ⚠ errors; Download YAML + Copy Python emit validated,
-  tvbo-loadable output.
-- **All 6 curated experiments validate** (EI Tuning, JR Peak Frequency, RWW, RateML,
-  Jansen-Rit bifurcation, QIF bifurcation), plus from-scratch and **tvboptim interop**
-  (`class_reference`). e2e: `tests/e2e/specs/builder.spec.ts` — **9/9 pass**.
+### Experiment Builder
+- The builder is the editor of the package `tvbo-ui`, served at `/tvbo/configurator` (`controllers/ui.py`); it validates while the user types and saves to the user's account.
+- `odoo-addons/tvbo/models/pydantic_loader.py` is the single validator: it coerces Odoo's list/object/Text forms to the schema shape and rejects unknown fields; `drop_unknown=True` drops platform-only fields for the export of a record.
 
 ### Knowledge Graph → Experiment Builder
-- Every KG card has an **"Open in Experiment Builder"** button. Experiment cards deep
-  link `?experiment=<id>` (loads the full experiment); building-block cards deep link
-  `?dynamics=<id>` / `?network=<id>` / `?coupling=<id>` / `?observation=<id>` /
-  `?integration=<id>` and seed a new experiment from that block (via `/instances/.../spec`).
-- The builder auto-loads from those URL params; the legacy "Load Existing Experiment"
-  dropdown is hidden (kept in DOM for back-compat).
+- The card and the page of a record open it in the builder: an experiment as it is (`?experiment=<id>`), any other part in a new experiment (`?dynamics=<id>`, `?network=<id>`, `?coupling=<id>`, `?observation=<id>`, `?integrator=<id>`).
 
 ### Thin Odoo layer driven by LinkML (no more divergence)
 - New `scripts/linkml_odoo_generator.py` — an `OOCodeGenerator` subclass that emits
@@ -116,18 +101,3 @@ study↔concept join is rendered in the KG browser in Phase 1. Phase 2 adds the
   earlier bifurcation "timeout" was actually a non-ASCII filename in the
   Content-Disposition header (em-dash / `η̄`) breaking the HTTP response — now
   ASCII-sanitized.
-- `assembleExperimentSpec` preserves a loaded experiment's collection sections as-is and
-  overlays only scalar/general/integration/coupling + from-scratch sections; per-member
-  editing of a loaded experiment's collections via the simple row UIs isn't wired back.
-- "Save to Database" still saves a Dynamics model, not a full SimulationExperiment;
-  this is where it should hook into the portal save/ownership flow (below).
-- Two deep resolvers remain (`building_blocks_api` vs `model_configurator`); could unify.
-- Full *runtime* validation (`SimulationExperiment.from_string`) needs connectivity data
-  files, so it's advisory in `tests/validate_experiment.py`; pydantic is the gate.
-
-### Portal / session storage (your in-progress feature)
-- `portal.spec.ts` + `portal_templates.xml` + the `visibility`/`owner` model fields are
-  your save & share track. `pydantic_loader.validate(drop_unknown=True)` already ignores
-  those platform-only fields on export. `portal.spec.ts` currently fails in the combined
-  e2e run (needs admin-provisioned portal users / the feature finished); run
-  `builder.spec.ts` alone for the builder suite (9/9).

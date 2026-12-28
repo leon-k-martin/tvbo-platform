@@ -10,13 +10,18 @@ import os
 import re
 import threading
 
+from psycopg2 import OperationalError
+
 from odoo import http
-from odoo.http import Response, request
+from odoo.http import request
 from odoo.tools import SQL
 
-from ..models import bibliography, ingest
+from ..models import ingest
+from ..models.model_sharing import builder_url
+from tvbo_ui import bibliography
 from . import kg_graph
 from .assets import json_payload
+from .records import is_enum
 from .visibility import visible, visible_along, visible_records
 
 _logger = logging.getLogger(__name__)
@@ -63,7 +68,7 @@ _KG_ENTITY_CONFIG = {
         'model': 'tvbo.study',
         'thumbnail': 'studies',
         'report': 'studies',
-        'details': lambda data: bibliography.study(data.get('citekey')),
+        'details': lambda data: ingest.study_details(data.get('citekey')),
     },
     'graph_generator': {
         'model': 'tvbo.graph_generator',
@@ -139,6 +144,11 @@ _KG_NAME_FIELDS = ('name', 'label', 'citekey', 'title', 'method', 'key')
 
 # The field types an experiment's copy of a library record can set differently and a card can show, see ``_changes``.
 _KG_SETTING_TYPES = ('integer', 'float', 'boolean', 'selection')
+
+
+def written_by_tvbo(entity_type):
+    """Whether tvbo writes the report and the code of a record of *entity_type* here: a model."""
+    return entity_type == 'dynamics'
 
 
 def _get_model_or_none(model_name):
@@ -368,15 +378,16 @@ def _normalize_row(model_name, row, detail=False):
 
 
 def _link_summaries(ids, links):
-    """For each id in *ids*, its links as a card shows them. *links* maps ``(id, key)`` to the linked records, and each becomes ``{'count', 'names', 'ids', 'type'}``: how many there are, the names and ids of the first few that have a name (read in one batch per model), and the KG type the linked records belong to, if any, so the page can open them."""
+    """For each id in *ids*, its links as a card shows them. *links* maps ``(id, key)`` to the linked records, and each becomes ``{'count', 'names', 'ids', 'type'}``: how many there are, the names and ids of the first few that have a name (read in one batch per model), and the KG type the linked records belong to, if any, so the page can open them. Values of an enumeration are all named and marked ``'enum': True``, so the page can filter by them."""
+    first = {key: linked if is_enum(linked) else linked[:_KG_LINK_NAMES] for key, linked in links.items()}
     shown = {}
-    for linked in links.values():
-        shown[linked._name] = shown.get(linked._name, linked.browse()) | linked[:_KG_LINK_NAMES]
+    for linked in first.values():
+        shown[linked._name] = shown.get(linked._name, linked.browse()) | linked
     names = {(record._name, record.id): _record_name(record) for batch in shown.values() for record in batch}
     summaries = {record_id: {} for record_id in ids}
     for (record_id, key), linked in links.items():
-        named = [linked_id for linked_id in linked[:_KG_LINK_NAMES].ids if names[linked._name, linked_id]]
-        summaries[record_id][key] = {'count': len(linked), 'names': [names[linked._name, linked_id] for linked_id in named], 'ids': named, 'type': _KG_TYPE_BY_MODEL.get(linked._name)}
+        named = [linked_id for linked_id in first[record_id, key].ids if names[linked._name, linked_id]]
+        summaries[record_id][key] = {'count': len(linked), 'names': [names[linked._name, linked_id] for linked_id in named], 'ids': named, 'type': _KG_TYPE_BY_MODEL.get(linked._name), **({'enum': True} if is_enum(linked) else {})}
     return summaries
 
 
@@ -441,8 +452,8 @@ def _changes(copy, library, hidden_ids):
 
 
 def _parameter_values(record, hidden_ids):
-    """The values of a record's parameters the current user may see (:func:`visible`), by parameter name. Odoo stores a JSON zero as null and reads it back as ``False``, so a stored ``False`` is zero."""
-    return {parameter.name: 0 if parameter.value is False else parameter.value for parameter in visible(record.parameters, hidden_ids)}
+    """The values of a record's parameters the current user may see (:func:`visible`), by parameter name, without those that were given none, which Odoo reads as ``False``."""
+    return {parameter.name: parameter.value for parameter in visible(record.parameters, hidden_ids) if parameter.value is not False}
 
 
 def _copy_changes(experiments):
@@ -504,106 +515,8 @@ def _get_display_name(data, entity_type):
     return entity_type.capitalize()
 
 
-def _odoo_field_to_property_schema(field_name, field):
-    """Convert an Odoo field definition to KG property schema."""
-    if field.type in ('char', 'text', 'html', 'date', 'datetime', 'many2one'):
-        return {
-            'type': 'string',
-            'label': field.string or _field_label(field_name),
-            'description': field.help or '',
-        }
-
-    if field.type in ('integer', 'float', 'monetary'):
-        return {
-            'type': 'number',
-            'label': field.string or _field_label(field_name),
-            'description': field.help or '',
-        }
-
-    if field.type == 'boolean':
-        return {
-            'type': 'boolean',
-            'label': field.string or _field_label(field_name),
-            'description': field.help or '',
-        }
-
-    if field.type == 'selection':
-        values = []
-        if isinstance(field.selection, (list, tuple)):
-            for item in field.selection:
-                if isinstance(item, (list, tuple)) and len(item) >= 2:
-                    values.append({'value': item[0], 'label': item[1]})
-
-        return {
-            'type': 'enum',
-            'label': field.string or _field_label(field_name),
-            'description': field.help or '',
-            'values': values,
-        }
-
-    return None
-
-
-def _field_label(field_name):
-    """Convert field_name to a human-readable label."""
-    return field_name.replace('_', ' ').title()
-
-
 class KnowledgeGraphAPI(http.Controller):
     """Knowledge Graph API endpoints. Clean MVP."""
-
-    # ===================
-    # Schema
-    # ===================
-
-    @http.route('/tvbo/api/kg/schema', type='http', auth='public', methods=['GET'], csrf=False)
-    def get_schema(self, **kw):
-        """Get browser schema configuration."""
-        searchable_fields = {'name', 'label', 'title', 'description', 'venue', _KG_OWN_TYPE}
-
-        for _, cfg, model in _iter_available_entity_configs():
-            model_name = cfg['model']
-            for field_name in _get_model_field_names(model_name, include_relations=False):
-                field = model._fields.get(field_name)
-                if not field:
-                    continue
-                if field.type in ('char', 'text', 'html', 'selection'):
-                    searchable_fields.add(field_name)
-
-        return json_response({
-            "searchableFields": sorted(searchable_fields),
-            "facets": [
-                {"field": "type", "label": "Class", "type": "string"},
-            ],
-            "sources": ["database", "ontology"]
-        })
-
-    @http.route('/tvbo/api/kg/schema/classes', type='http', auth='public', methods=['GET'], csrf=False)
-    def get_class_schemas(self, **kw):
-        """Get schemas for all datamodel classes represented in the KG.
-
-        Introspects Odoo models (generated from schema/tvbo_datamodel.yaml) to return
-        class names, descriptions, and filterable properties with types.
-        """
-        result = {}
-        for type_key, cfg, model in _iter_available_entity_configs():
-            model_name = cfg['model']
-            properties = {}
-            for field_name, field in model._fields.items():
-                if field_name in _KG_INTERNAL_FIELDS:
-                    continue
-                prop = _odoo_field_to_property_schema(field_name, field)
-                if prop:
-                    properties[_KG_OWN_TYPE if field_name == 'type' else field_name] = prop
-
-            result[type_key] = {
-                'class_name': model_name,
-                'label': model._description or model_name,
-                'description': model._description or '',
-                'properties': properties,
-            }
-
-        return json_response(result)
 
     # ===================
     # Health / deploy diagnostics
@@ -622,8 +535,9 @@ class KnowledgeGraphAPI(http.Controller):
         for entity_type, cfg, model in _iter_available_entity_configs():
             try:
                 counts[entity_type] = len(visible_records(cfg['model']))
-            except Exception as e:  # noqa: BLE001
-                counts[entity_type] = 'error: %s' % e
+            except Exception:  # noqa: BLE001
+                _logger.exception('KG health: %s could not be counted', entity_type)
+                counts[entity_type] = 'error'
 
         ontology_count = None
         try:
@@ -646,8 +560,9 @@ class KnowledgeGraphAPI(http.Controller):
             from ..models.ingest import kg_completeness, registry_coverage
             completeness = kg_completeness(request.env)
             uncovered = registry_coverage()
-        except Exception as e:  # noqa: BLE001
-            completeness = {'verdict': 'KG_UNKNOWN', 'categories': {}, 'shortfalls': [str(e)]}
+        except Exception:  # noqa: BLE001
+            _logger.exception('KG health: completeness could not be computed')
+            completeness = {'verdict': 'KG_UNKNOWN', 'categories': {}, 'shortfalls': ['completeness could not be computed, see the server log']}
             uncovered = []
 
         verdict = completeness['verdict']
@@ -694,47 +609,31 @@ class KnowledgeGraphAPI(http.Controller):
     @http.route('/tvbo/api/kg/data', type='http', auth='public', methods=['GET'], csrf=False)
     def get_all_data(self, **kw):
         """Get all knowledge graph data."""
-        import traceback
+        single_entity = kw.get('entity')
+        if single_entity and single_entity not in _KG_ENTITY_CONFIG:
+            return json_response({'error': f'Unknown entity: {single_entity}'}, 400)
         try:
-            single_entity = kw.get('entity')
             if single_entity:
-                if single_entity not in _KG_ENTITY_CONFIG:
-                    return json_response({'error': f'Unknown entity: {single_entity}'}, 400)
-                model_name = _KG_ENTITY_CONFIG[single_entity]['model']
-                if _get_model_or_none(model_name) is None:
-                    return json_response({'error': f'Entity model unavailable: {model_name}'}, 503)
+                if _get_model_or_none(_KG_ENTITY_CONFIG[single_entity]['model']) is None:
+                    return json_response({'error': f'Entity not available: {single_entity}'}, 503)
                 return json_response(self._get_entity_items(single_entity))
-
-            include_ontology = kw.get('include_ontology', 'true').lower() != 'false'
-            ontology_query = kw.get('ontology_query', '')
-
-            data = []
-            for entity_type, _, _ in _iter_available_entity_configs():
-                _logger.info(f"Fetching {entity_type}...")
-                data.extend(self._get_entity_items(entity_type))
-                _logger.info(f"Total items: {len(data)}")
-
-            if include_ontology:
-                _logger.info("Fetching ontology concepts...")
-                data.extend(self._get_ontology_concepts(ontology_query))
-                _logger.info(f"Total items with ontology: {len(data)}")
-
+            data = [item for entity_type, _, _ in _iter_available_entity_configs() for item in self._get_entity_items(entity_type)]
+            if kw.get('include_ontology', 'true').lower() != 'false':
+                data.extend(self._get_ontology_concepts(kw.get('ontology_query', '')))
             return json_response(data)
-        except BaseException as e:
-            tb = traceback.format_exc()
-            _logger.error(f"Error in get_all_data: {e}")
-            _logger.error(tb)
-            try:
-                return json_response({"error": str(e), "traceback": tb}, 500)
-            except Exception:
-                return Response(tb, content_type='text/plain', status=500)
+        except OperationalError:
+            raise  # Odoo runs the request again
+        except Exception:  # noqa: BLE001
+            request.env.cr.rollback()
+            _logger.exception('KG data could not be read')
+            return json_response({'error': 'The records could not be read.'}, 500)
 
     # ===================
     # Database serializers
     # ===================
 
-    def _serialize_entity_row(self, entity_type, row, detail=False):
-        """Serialize a database row into KG payload using schema metadata."""
+    def _serialize_entity_row(self, entity_type, row, saved_ids, detail=False):
+        """Serialize a database row into KG payload using schema metadata. *saved_ids* are the records of its model that users saved."""
         cfg = _KG_ENTITY_CONFIG[entity_type]
         data = _normalize_row(cfg['model'], row, detail=detail)
         if cfg.get('details'):
@@ -776,8 +675,10 @@ class KnowledgeGraphAPI(http.Controller):
         asset_candidates = [a for a in asset_candidates
                             if not (a in seen_assets or seen_assets.add(a))]
 
-        thumb_category = cfg.get('thumbnail')
-        report_category = cfg.get('report')
+        # The images and reports in the addon are those of the curated records, whose name a saved record may share.
+        saved = data['id'] in saved_ids
+        thumb_category = None if saved else cfg.get('thumbnail')
+        report_category = None if saved else cfg.get('report')
 
         if thumb_category:
             for asset_name in asset_candidates:
@@ -796,6 +697,9 @@ class KnowledgeGraphAPI(http.Controller):
                         data['equation_latex'] = eq_latex
                     break
 
+        if 'report_url' not in data and written_by_tvbo(entity_type):
+            data['report_url'] = f"/tvbo/kg/{entity_type}/{data['id']}/report"
+
         try:  # best effort: a name the ontology search cannot parse must not take down the list
             data.update(_ontology_enrichment(entity_type, data['name']))
         except Exception as exc:  # noqa: BLE001
@@ -803,7 +707,7 @@ class KnowledgeGraphAPI(http.Controller):
         return data
 
     def _get_entity_items(self, entity_type, links=True, only=None):
-        """Fetch and serialize all records for one KG entity type, or with *only* the one record of that id (the library record when *only* is a copy of one), with *links* each with its links to other records (``related``) and the KG records that link to it (``used_by``), which the cards read. Each item names its ``page``: the TVB-O IRI page ``/ontology/<path>`` of a record ingested from the ground truth, else ``/tvbo/kg/<type>/<id>``. An experiment's copy of a library record is served as that record, which lists the copies' ids under ``copies`` (see ``_twins``), and the experiment's link to the copy carries what the copy sets differently under ``changes`` (see ``_changes``).
+        """Fetch and serialize all records for one KG entity type, or with *only* the one record of that id (the library record when *only* is a copy of one), with *links* each with its links to other records (``related``) and the KG records that link to it (``used_by``), which the cards read. Each item names the address that opens it in the Experiment Builder (``builder_url``) and its ``page``: the TVB-O IRI page ``/ontology/<path>`` of a record ingested from the ground truth, else ``/tvbo/kg/<type>/<id>``. An experiment's copy of a library record is served as that record, which lists the copies' ids under ``copies`` (see ``_twins``), and the experiment's link to the copy carries what the copy sets differently under ``changes`` (see ``_changes``).
 
         Leaves out the records the current user may not see (``ModelShare.visibility_domain``), so the Knowledge Graph shows the library, the published elements and, to each user, their own and those shared with them.
         """
@@ -821,10 +725,12 @@ class KnowledgeGraphAPI(http.Controller):
         copies = {}
         for copy_id, twin_id in twins.items():
             copies.setdefault(twin_id, []).append(copy_id)
-        items = [{**self._serialize_entity_row(entity_type, row, detail=False), 'copies': copies.get(row['id'], [])} for row in rows if row['id'] not in twins and only in (None, row['id'], *copies.get(row['id'], []))]
+        saved_ids = request.env['tvbo.model_share'].saved_ids(cfg['model'])
+        items = [{**self._serialize_entity_row(entity_type, row, saved_ids), 'copies': copies.get(row['id'], [])} for row in rows if row['id'] not in twins and only in (None, row['id'], *copies.get(row['id'], []))]
         pages = ingest.record_page(request.env, cfg['model'], [item['id'] for item in items])
         for item in items:
             item['page'] = f"/ontology/{pages[item['id']]}" if item['id'] in pages else f"/tvbo/kg/{entity_type}/{item['id']}"
+            item['builder_url'] = builder_url(entity_type, item['id'])
             if item.get('references'):
                 item['citations'] = _citations(item['references'])
         if links:
@@ -879,33 +785,9 @@ class KnowledgeGraphAPI(http.Controller):
             return None
 
         row = rows[0]
-        data = self._serialize_entity_row(entity_type, row, detail=True)
+        data = self._serialize_entity_row(entity_type, row, request.env['tvbo.model_share'].saved_ids(model_name), detail=True)
         data.update(self._expand_relations(model_name, row))
         return data
-
-    def _get_dynamics(self):
-        return self._get_entity_items('dynamics')
-
-    def _get_networks(self):
-        return self._get_entity_items('network')
-
-    def _get_integrators(self):
-        return self._get_entity_items('integrator')
-
-    def _get_experiments(self):
-        return self._get_entity_items('experiment')
-
-    def _get_studies(self):
-        return self._get_entity_items('study')
-
-    def _get_couplings(self):
-        return self._get_entity_items('coupling')
-
-    def _get_observations(self):
-        return self._get_entity_items('observation')
-
-    def _get_software(self):
-        return self._get_entity_items('software')
 
     # ===================
     # Ontology concepts

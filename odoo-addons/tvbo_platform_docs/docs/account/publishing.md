@@ -14,8 +14,8 @@ experiment or study you have saved:
 
 | | **Share** (peer-to-peer) | **Publish** (community) |
 |---|---|---|
-| Who can see it | Only the specific people you name | Everyone signed in |
-| Where it appears | Their [Shared with me]({{base_url}}/my/shared) page | The [community gallery]({{base_url}}/tvbo/models/shared) and the [Knowledge Graph]({{base_url}}/tvbo/kg) |
+| Who can see it | Only the specific people you name | Everyone |
+| Where it appears | Their [Shared with me]({{base_url}}/my/shared) page | The [Knowledge Graph]({{base_url}}/tvbo/kg) |
 | Takes effect | Instantly | Only after review |
 | Review needed | No | Yes — automated validation **and** a human reviewer |
 | Good for | Collaboration, getting feedback, handing a copy to a coworker | Contributing curated, citable content to everyone |
@@ -23,9 +23,9 @@ experiment or study you have saved:
 You can do both, independently: share a draft with a colleague while you work on it,
 and later submit that same element for publication.
 
-Everything below is managed from **My Models** ([`/my/models`]({{base_url}}/my/models)).
+Everything below is managed from **Models and experiments** ([`/my/models`]({{base_url}}/my/models)).
 
-![My Models: each saved element shows its state and its Share / Submit actions](img/my-models.webp)
+![My models and experiments: each saved element shows its state and its Share / Submit actions](img/my-models.webp)
 
 ## Share directly with a colleague
 
@@ -46,9 +46,7 @@ with you shows up under [Shared with me]({{base_url}}/my/shared).
 
 ## Publish to the community
 
-Publishing puts your element in front of everyone, so it goes through a short,
-gated workflow instead of a one-click switch. This keeps the community gallery and
-the Knowledge Graph trustworthy.
+Publishing puts your element in front of everyone, so it goes through a short, gated workflow instead of a one-click switch. This keeps the Knowledge Graph trustworthy.
 
 ### The lifecycle
 
@@ -100,20 +98,15 @@ You can re-run these checks any time by submitting again.
 A member of the **review team** (internal staff) opens your submission, sees the
 validation report and the full content, and either:
 
-- **Approves** it — it becomes **Published** immediately and appears in the gallery
-  and Knowledge Graph; or
+- **Approves** it — it becomes **Published** immediately and appears in the Knowledge Graph; or
 - **Requests changes** — it returns to you as **Changes requested** with a note
   explaining what to fix. Revise and click **Submit for review** again.
 
-You are notified of the decision, and the reviewer's note appears right on the
-element's card in My Models.
+You are notified of the decision, and the reviewer's note appears right on the element's card in My models and experiments.
 
 ### 4. After publishing
 
-Published elements are visible to everyone signed in and are loadable by id through
-the [API](../python-package/api.md). If you need to take something down or revise
-it, click **Unpublish** (or **Withdraw** while still in review) to return it to a
-private draft; re-publishing goes through review again.
+Published elements are visible to everyone and are loadable by id through the [API](../python-package/api.md). If you need to take something down or revise it, click **Unpublish** (or **Withdraw** while still in review) to return it to a private draft; re-publishing goes through review again.
 
 ## Publish from Python
 

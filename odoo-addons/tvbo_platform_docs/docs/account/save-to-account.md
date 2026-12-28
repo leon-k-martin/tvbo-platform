@@ -6,33 +6,28 @@ sequence: 30
 
 # Save models & experiments to your account
 
-Once you log in, your customized models and assembled experiments live under **My models**, and you can issue API keys for scripts.
+Once you log in, your models and experiments live under **Models and experiments**, and you can issue API keys for scripts.
 
-## Save and find your models
+## Save and find your work
 
-In the [Experiment Builder](../experiment-builder/index.md), use **Save to my models** instead of (or alongside) downloading the YAML. Your saved models appear in your dashboard's left menu at **My models** ([`/my/models`]({{base_url}}/my/models)). Each model (**1**) can be re-opened in the builder or downloaded again.
+In the [Experiment Builder](../experiment-builder/index.md), open the **Share** column. There you save the whole experiment, or only its model, with **Save privately**. Log in before you start: logging in reloads the builder, so download the YAML first if you already changed something. Saving again under the same name updates what you saved.
 
-Whole **experiments** you assemble can be stored to your account too. Push them
-from Python with the REST API (`POST /api/tvbo/v1/experiments`), so a collaborator
-can reproduce your run by id rather than by emailing a YAML file. See
-[Retrieve & store via the API](../python-package/api.md).
+![The Share column with the two ways to save](img/builder-share.webp)
 
-![My Models, with a saved model and its Share button marked](img/my-models.webp)
+Everything you saved is listed in the left menu of your dashboard under **Models and experiments** ([`/my/models`]({{base_url}}/my/models)). The name of an entry (**1**) opens its page, with its equations and downloads; **Edit** opens it in the builder.
+
+You can also save experiments and models from Python with the REST API, so that a collaborator can reproduce your run by its id. See [Retrieve & store via the API](../python-package/api.md).
+
+![My models and experiments, with a saved model and its Share button marked](img/my-models.webp)
 
 ## Share or publish
 
-Saved items stay **private** to you. There are two separate ways to let others in:
+What you save stays **private** to you. There are two separate ways to let others in:
 
-- **Share with a colleague** (**2**) — grant a specific person access instantly.
-  It does not become public.
-- **Submit for review** — request **publication** to the whole community. It goes
-  through automated validation and a human reviewer before it appears in the
-  community gallery at [`/tvbo/models/shared`]({{base_url}}/tvbo/models/shared) and
-  the Knowledge Graph.
+- **Share with a colleague** (**2**) gives one person access at once. It does not become public.
+- **Submit for review** (**3**) asks to **publish** it to everyone. It is checked automatically and by a reviewer before it appears in the [Knowledge Graph]({{base_url}}/tvbo/kg).
 
-The two are independent and both are managed from **My Models**. See
-[Share &amp; publish](publishing.md) for the full workflow, the validation checks,
-and how to do the same from Python.
+Both are managed from **Models and experiments**. See [Share &amp; publish](publishing.md) for the steps, the checks, and how to do the same from Python.
 
 ## API keys
 

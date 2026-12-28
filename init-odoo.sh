@@ -487,9 +487,7 @@ import sys, time, urllib.request
 base = sys.argv[1]
 paths = [
     "/tvbo/kg",                        # compiles the website frontend asset bundle
-    "/tvbo/api/kg/schema",             # kg_browser.js fetch #1
-    "/tvbo/api/kg/schema/classes",     # kg_browser.js fetch #2
-    "/tvbo/api/kg/data",               # kg_browser.js fetch #3 (import tvbo + DB)
+    "/tvbo/api/kg/data",               # the records of the page (import tvbo + DB)
     "/tvbo/api/kg/graph?limit=200",    # kg_graph.js (graph view)
     "/docs/knowledge-graph",           # docs page asset bundle + first-visit HTML
     "/tvbo_platform_docs/static/img/poster-tvbo-find-and-inspect-a-model.webp",

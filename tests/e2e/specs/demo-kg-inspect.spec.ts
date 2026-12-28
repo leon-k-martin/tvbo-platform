@@ -25,7 +25,7 @@ test('KG demo: find and inspect a model', async ({ browser }) => {
   const { context, page } = await ci.openCinematicPage(browser, { videoDir: VIDEO_DIR });
   await page.goto('/tvbo/kg', { waitUntil: 'networkidle' });
   await ci.ensureCursor(page);
-  await page.waitForSelector('.result-card', { timeout: 30_000 });
+  await page.waitForSelector('tvbo-explorer .card', { timeout: 30_000 });
   await page.waitForTimeout(900);
 
   await ci.caption(page, 'The Knowledge Graph — every curated model, network and study in one searchable place');
@@ -36,19 +36,19 @@ test('KG demo: find and inspect a model', async ({ browser }) => {
   await page.waitForTimeout(1600);
   // Robust against the live-filter behaviour: if the search matched nothing,
   // clear it so there is always a card to open.
-  if ((await page.locator('.result-card').count()) === 0) {
+  if ((await page.locator('tvbo-explorer .card').count()) === 0) {
     await page.locator('#kgHeroSearchInput')
       .evaluate((e: any) => { e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })); })
       .catch(() => {});
-    await page.waitForSelector('.result-card', { timeout: 10_000 });
+    await page.waitForSelector('tvbo-explorer .card', { timeout: 10_000 });
   }
 
-  const card = page.locator('.result-card').first();
+  const card = page.locator('tvbo-explorer .card').first();
   await ci.highlight(page, card, 1300);
   await page.waitForTimeout(900);
 
   // 2 — open it to inspect
-  await ci.click(page, '.result-card', { caption: 'Open it to inspect the model' });
+  await ci.click(page, 'tvbo-explorer .card', { caption: 'Open it to inspect the model' });
   await page.waitForSelector('.kg-modal-backdrop, .kg-modal', { timeout: 15_000 });
   await page.waitForTimeout(2400); // MathJax / equations render
 

@@ -7,8 +7,8 @@
                 <link t-foreach="serialisations" t-as="serialisation" rel="alternate" t-att-type="serialisation['media_type']" t-att-href="serialisation['href']"/>
             </t>
             <div id="wrap" class="tvbo-card-page">
-                <link rel="stylesheet" href="/tvbo/z/src/css/kg_components.css?v=5"/>
-                <link rel="stylesheet" href="/tvbo/z/src/css/card_page.css?v=15"/>
+                <link rel="stylesheet" href="/tvbo/z/src/css/kg_components.css?v=7"/>
+                <link rel="stylesheet" href="/tvbo/z/src/css/card_page.css?v=16"/>
                 <t t-set="term" t-value="blocks[0] if blocks else None"/>
                 <div class="container py-4">
                     <nav aria-label="Breadcrumb" class="tvbo-card-trail"><a href="/tvbo/kg">Knowledge Graph</a><t t-if="item"> › <span id="kg-type"/></t></nav>
@@ -18,6 +18,7 @@
                                 <img t-if="item and item.get('thumbnail')" class="tvbo-card-thumb" t-att-src="item['thumbnail']" t-att-alt="'Preview of %s' % title"/>
                                 <div>
                                     <h1 t-att-class="'tvbo-card-title--long' if len(title) &gt; 60 else None" t-out="title"/>
+                                    <p t-if="share" class="tvbo-card-also"><t t-if="share.owner_user_id">Saved by <t t-out="share.owner_user_id.name"/> · </t><t t-call="tvbo.portal_element_state"/></p>
                                     <p t-if="term and term['alt_labels']" class="tvbo-card-also">Also called <t t-out="', '.join(term['alt_labels'])"/></p>
                                 </div>
                             </div>
@@ -29,13 +30,15 @@
                             </dl>
                             <div class="tvbo-card-actions">
                                 <a t-if="not graphs" class="btn btn-primary" t-att-href="browse">Open in the knowledge graph</a>
-                                <a t-if="item" id="kg-builder" class="btn btn-outline-secondary" hidden="hidden">Open in the builder</a>
+                                <a t-if="item and item['builder_url']" class="btn btn-outline-secondary" t-att-href="item['builder_url']"><t t-out="'Edit' if is_owner else 'Open in Experiment Builder'"/></a>
+                                <a t-if="is_owner" class="btn btn-outline-secondary" href="/my/models">Share or publish</a>
                                 <div class="dropdown">
                                     <button type="button" class="btn btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">Download</button>
                                     <ul class="dropdown-menu">
                                         <t t-if="item">
                                             <li><h6 class="dropdown-header">Specification</h6></li>
                                             <li><a class="dropdown-item" t-att-href="'/tvbo/kg/%s/%s/yaml' % (item['type'], item['id'])">YAML for tvbo (.yaml)</a></li>
+                                            <li t-if="item['type'] == 'experiment'"><a class="dropdown-item" t-att-href="'/tvbo/kg/experiment/%s/bundle' % item['id']">YAML with its connectome (.zip)</a></li>
                                         </t>
                                         <t t-if="item and item.get('report_url')">
                                             <li><hr class="dropdown-divider"/></li>
@@ -148,12 +151,12 @@
 
                 <t t-if="item">
                     <div id="kg-item" t-att-data-item="item_json"/>
-                    <script>window.MathJax = { tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true, processEnvironments: true }, svg: { fontCache: 'global', scale: 1, displayAlign: 'left' } };</script>
+                    <script src="/tvbo/z/src/js/math.js?v=1"/>
                     <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"/>
                     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"/>
-                    <script src="/tvbo/z/src/js/kg_types.js?v=4"/>
-                    <script src="/tvbo/z/src/js/kg_components.js?v=7"/>
-                    <script src="/tvbo/z/src/js/kg_page.js?v=3"/>
+                    <script src="/tvbo/z/src/js/kg_types.js?v=7"/>
+                    <script src="/tvbo/z/src/js/kg_components.js?v=11"/>
+                    <script src="/tvbo/z/src/js/kg_page.js?v=5"/>
                 </t>
             </div>
         </t>

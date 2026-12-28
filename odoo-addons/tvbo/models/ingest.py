@@ -14,13 +14,17 @@ Because the Odoo models are generated from the same LinkML schema (alias-aware),
 import collections
 import enum as _enum
 import functools
+import json
 import logging
 import math
 import re
 
 from odoo import SUPERUSER_ID, models
+from odoo.tools import SQL
 
-from . import bibliography, schema_models
+from tvbo_ui import bibliography
+
+from . import schema_models
 from .schema_models import RENAMED_SLOTS
 
 SCHEMA_MODELS = frozenset(cls._name for cls in vars(schema_models).values() if isinstance(cls, type) and issubclass(cls, models.BaseModel))
@@ -146,6 +150,27 @@ def _json_safe(value):
     if isinstance(value, (list, tuple)):
         return [_json_safe(v) for v in value]
     return value
+
+
+def unset_fields(record):
+    """The stored number, flag and JSON fields of *record* that hold no value. Odoo reads such a field as 0 or ``False``, which tvbo would take for something someone gave."""
+    names = [name for name, field in record._fields.items() if field.type in ("integer", "float", "boolean", "json") and field.store]
+    record.flush_recordset(names)
+    record.env.cr.execute(SQL("SELECT %s FROM %s WHERE id = %s", SQL(", ").join(map(SQL.identifier, names)), SQL.identifier(record._table), record.id))
+    return [name for name, value in zip(names, record.env.cr.fetchone()) if value is None]
+
+
+def store_as_given(record, values):
+    """Write *values*, by field name, past Odoo, which stores a missing number as 0 and a JSON zero as nothing."""
+    if values:
+        record.flush_recordset(list(values))
+        record.env.cr.execute(SQL("UPDATE %s SET %s WHERE id = %s", SQL.identifier(record._table), SQL(", ").join(SQL("%s = %s", SQL.identifier(name), value) for name, value in values.items()), record.id))
+        record.invalidate_recordset(list(values))
+
+
+def _json_zeros(record, values):
+    """Those of *values*, by field name, that are a zero for a JSON field of *record*, as the text the database reads."""
+    return {name: json.dumps(value) for name, value in values.items() if record._fields[name].type == "json" and isinstance(value, (int, float)) and not value}
 
 
 MADE = "made"
@@ -277,7 +302,9 @@ def _create_record(env, model_name, data, cache):
             # Degrade gracefully: skip the problematic field, keep the record.
             vals.pop(fname, None)
             _logger.warning("tvbo ingest: %s.%s skipped (%s)", model_name, fname, exc)
-    return _made(cache, Model.create(vals)).id
+    record = _made(cache, Model.create(vals))
+    store_as_given(record, _json_zeros(record, vals))
+    return record.id
 
 
 def _seed_enums(env, datamodel):
@@ -342,11 +369,55 @@ def _refill_axis_parameters(env, registry):
     _audit(f"exploration axes: {refilled} empty parameter(s) refilled from ground truth")
 
 
+def _refill_zeros(env, registry):
+    """Give the ingested records the zeros their ground truth has and an older seed lost in JSON fields. It reads every ground-truth file, so it runs until it went through once without a failure."""
+    settings = env["ir.config_parameter"].sudo()
+    if settings.get_param("tvbo.zeros_refilled"):
+        return
+    refilled, failed = 0, False
+
+    def fill(record, data):
+        nonlocal refilled
+        values = {RENAMED_SLOTS.get(key, key): value for key, value in data.items() if value is not None and RENAMED_SLOTS.get(key, key) in record._fields}
+        lost = {name: value for name, value in _json_zeros(record, values).items() if record[name] is False}
+        store_as_given(record, lost)
+        refilled += len(lost)
+        for name, value in values.items():
+            field = record._fields[name]
+            if field.type == "many2one" and isinstance(value, dict) and record[name]:
+                fill(record[name], value)
+            elif field.type in ("one2many", "many2many") and "name" in env[field.comodel_name]._fields:
+                held = {child.name: child for child in record[name]}
+                for item in _items(value):
+                    if isinstance(item, dict) and item.get("name") in held:
+                        fill(held[item["name"]], item)
+
+    for cls, _category in _INGEST:
+        for name, path in _entries(registry, cls):
+            record = env.ref(f"{_INGEST_MODULE}.{_xmlid(cls, name)}", raise_if_not_found=False)
+            if not record:
+                continue
+            try:
+                with env.cr.savepoint():
+                    fill(record.sudo(), _ground_truth(str(path), cls))
+            except Exception as exc:  # noqa: BLE001
+                failed = True
+                _audit(f"{cls}/{name}: refill of zeros FAILED: {type(exc).__name__}: {exc}")
+    if not failed:
+        settings.set_param("tvbo.zeros_refilled", "1")
+    _audit(f"zeros: {refilled} refilled from ground truth")
+
+
+def study_details(citekey):
+    """The bibliography's details of a study as its record stores them: the authors one per line, as every text of several values."""
+    return {name: "\n".join(value) if isinstance(value, list) else value for name, value in bibliography.study(citekey).items()}
+
+
 def _refill_study_details(env):
     """Write each study's schema fields (title, authors, year, doi, type) from references.bib by its citekey, which is all a study's file holds: a curated study takes every value the bib gives, so a corrected bib reaches it, while a study someone saved keeps its own values and only fills the empty ones."""
     saved, updated = env["tvbo.model_share"].saved_ids("tvbo.study"), 0
     for study in env["tvbo.study"].sudo().search([("citekey", "!=", False)]):
-        vals = {name: value for name, value in bibliography.study(study.citekey).items() if name in study._fields and study[name] != value and (study.id not in saved or not study[name])}
+        vals = {name: value for name, value in study_details(study.citekey).items() if name in study._fields and study[name] != value and (study.id not in saved or not study[name])}
         if vals:
             study.write(vals)
             updated += 1
@@ -425,10 +496,11 @@ def seed_database(env):
         _audit(f"{model_name} -> {ok} created, {skipped} already present / {len(entries)} total")
         total += ok
     _refill_axis_parameters(env, registry)
+    _refill_zeros(env, registry)
     _refill_study_details(env)
     shares = env["tvbo.model_share"].sudo().search([])
     strays = {name: count for name in sorted(SCHEMA_MODELS) if (count := len(shares._stray_ids(name)))}
-    _audit(f"records hidden because they have no sharing entry, the seed did not make them and no reviewer added them to the library: {strays or 'none'}")
+    _audit(f"records hidden because they have no sharing entry, the seed did not make them and no administrator added them to the library: {strays or 'none'}")
     _audit(f"DONE: {total} building-block records created this run")
     comp = kg_completeness(env)
     _audit("KG_COMPLETENESS: %s%s" % (

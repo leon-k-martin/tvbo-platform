@@ -1,5 +1,5 @@
 /**
- * The Knowledge Graph's types in one place: each type's label, icon and colours, where it opens in the Experiment Builder, and what its card shows.
+ * The Knowledge Graph's types in one place: each type's label, icon and colours, whether the Experiment Builder opens it, and what its card shows.
  *
  * A card is the title, then the type's byline, the description, its facts and its links, all read from the item the KG API serves. Each fact is one line below, built by a helper: `value` reads a field, `count`, `names` and `copied` read a link (`item.related`), `usedBy` reads the records that link to this one (`item.used_by`). A helper returns nothing when the item lacks what it reads, so a card shows only what its record has; the detail view lists every field regardless.
  */
@@ -66,15 +66,14 @@
         return who ? who + (year && ` (${year})`) : year || null;
     };
 
-    /** One type's entry: *colors* are the accent and the end of its gradient. */
-    const kgType = (label, icon, colors, card = {}) => ({
-        label, icon, colors, color: colors[0], gradient: `linear-gradient(135deg, ${colors[0]} 0%, ${colors[1]} 100%)`,
-        byline: () => null, facts: [], links: [], equation: false, builder: null, ...card,
+    /** One type's entry: the explorer (tvbo-ui) lists it as *cls* with the drawing *glyph*; *colors* are the accent and the end of its gradient. */
+    const kgType = (label, cls, glyph, icon, colors, card = {}) => ({
+        label, cls, glyph, icon, colors, color: colors[0], gradient: `linear-gradient(135deg, ${colors[0]} 0%, ${colors[1]} 100%)`,
+        byline: () => null, facts: [], links: [], equation: false, ...card,
     });
 
     const types = {
-        dynamics: kgType('Dynamics', 'fa-solid fa-wave-square', ['#667eea', '#764ba2'], {
-            builder: 'dynamics',
+        dynamics: kgType('Dynamics', 'Dynamics', 'wave', 'fa-solid fa-wave-square', ['#667eea', '#764ba2'], {
             facts: [
                 count('state_variables', 'state variable'),
                 count('parameters', 'parameter'),
@@ -86,8 +85,7 @@
             ],
             links: [link('source', 'Source', v => (isUrl(v) ? v : null))],
         }),
-        network: kgType('Network', 'fa-solid fa-diagram-project', ['#43e97b', '#38f9d7'], {
-            builder: 'network',
+        network: kgType('Network', 'Network', 'network', 'fa-solid fa-diagram-project', ['#43e97b', '#38f9d7'], {
             facts: [
                 value('number_of_nodes', null, n => `${n} nodes`),
                 names('edges', 'Layers'),
@@ -97,13 +95,11 @@
                 usedBy('experiment', 'In experiment'),
             ],
         }),
-        coupling: kgType('Coupling', 'fa-solid fa-arrow-right-arrow-left', ['#a18cd1', '#fbc2eb'], {
-            builder: 'coupling',
+        coupling: kgType('Coupling', 'Coupling', 'coupling', 'fa-solid fa-arrow-right-arrow-left', ['#a18cd1', '#fbc2eb'], {
             equation: true,
             facts: [count('parameters', 'parameter'), flag('delayed', 'Delayed'), flag('sparse', 'Sparse'), names('incoming_states', 'Reads'), usedBy('network', 'In network'), usedBy('experiment', 'In experiment')],
         }),
-        integrator: kgType('Integrator', 'fa-solid fa-gears', ['#4facfe', '#00f2fe'], {
-            builder: 'integration',
+        integrator: kgType('Integrator', 'Integrator', 'steps', 'fa-solid fa-gears', ['#4facfe', '#00f2fe'], {
             facts: [
                 value('step_size', 'Step', time),
                 value('number_of_stages', 'Stages'),
@@ -113,8 +109,7 @@
                 usedBy('experiment', 'In experiment'),
             ],
         }),
-        experiment: kgType('Simulation experiment', 'fa-solid fa-flask', ['#fa709a', '#fee140'], {
-            builder: 'experiment',
+        experiment: kgType('Simulation experiment', 'SimulationExperiment', 'experiment', 'fa-solid fa-flask', ['#fa709a', '#fee140'], {
             facts: [
                 copied('dynamics', 'Model'),
                 copied('network', 'Network'),
@@ -127,7 +122,7 @@
                 count('continuations', 'continuation'),
             ],
         }),
-        study: kgType('Study', 'fa-solid fa-book-open', ['#f7971e', '#ffd200'], {
+        study: kgType('Study', 'Study', 'book', 'fa-solid fa-book-open', ['#f7971e', '#ffd200'], {
             byline: citation,
             facts: [
                 value('venue', null),
@@ -138,14 +133,13 @@
             ],
             links: [link('doi', 'DOI', doiUrl), link('pmid', 'PubMed', pubmedUrl), link('url', 'Web')],
         }),
-        graph_generator: kgType('Graph generator', 'fa-solid fa-circle-nodes', ['#30cfd0', '#330867'], {
+        graph_generator: kgType('Graph generator', 'GraphGenerator', 'graph', 'fa-solid fa-circle-nodes', ['#30cfd0', '#330867'], {
             facts: [value('kind', 'Family'), flag('directed', 'Directed'), names('parameters', 'Parameters'), names('bindings', 'Bindings'), value('seed', 'Seed')],
         }),
-        continuation: kgType('Continuation', 'fa-solid fa-route', ['#5ee7df', '#b490ca'], {
+        continuation: kgType('Continuation', 'Continuation', 'branch', 'fa-solid fa-route', ['#5ee7df', '#b490ca'], {
             facts: [names('dynamics', 'Model'), names('algorithm', 'Algorithm'), names('free_parameters', 'Free parameter'), names('branches', 'Branches'), usedBy('experiment', 'In experiment')],
         }),
-        observation: kgType('Observation', 'fa-solid fa-binoculars', ['#11998e', '#38ef7d'], {
-            builder: 'observation',
+        observation: kgType('Observation', 'Observation', 'wave', 'fa-solid fa-binoculars', ['#11998e', '#38ef7d'], {
             equation: true,
             facts: [
                 names('imaging_modality', 'Modality', words),
@@ -155,10 +149,10 @@
                 usedBy('experiment', 'In experiment'),
             ],
         }),
-        atlas: kgType('Brain atlas', 'fa-solid fa-location-dot', ['#f5576c', '#f093fb'], {
+        atlas: kgType('Brain atlas', 'BrainAtlas', 'atlas', 'fa-solid fa-location-dot', ['#f5576c', '#f093fb'], {
             facts: [value('abbreviation', 'Abbreviation'), names('coordinateSpace', 'Space'), value('versionIdentifier', 'Version'), usedBy('network', 'In network')],
         }),
-        software: kgType('Simulation tool', 'fa-solid fa-desktop', ['#6a85b6', '#bac8e0'], {
+        software: kgType('Simulation tool', 'SimulationTool', 'screen', 'fa-solid fa-desktop', ['#6a85b6', '#bac8e0'], {
             byline: item => lines(item.author || item.maintainer || '').slice(0, 2).join(', ') || null,
             facts: [
                 value('application_category', 'Category', words),
@@ -171,11 +165,11 @@
             ],
             links: [link('homepage', 'Homepage'), link('repository', 'Code'), link('doi', 'DOI', doiUrl)],
         }),
-        ontology: kgType('Ontology term', 'fa-solid fa-graduation-cap', ['#c471f5', '#fa71cd'], {
+        ontology: kgType('Ontology term', 'OntologyTerm', 'term', 'fa-solid fa-graduation-cap', ['#c471f5', '#fa71cd'], {
             facts: [value('is_a', 'Is a', v => [...new Set(v)].join(', ')), value('requires', 'Requires', v => [...new Set(v)].join(', '))],
         }),
     };
-    const fallback = kgType('Item', 'fa-solid fa-tag', ['#a0aec0', '#718096']);
+    const fallback = kgType('Item', 'Item', 'term', 'fa-solid fa-tag', ['#a0aec0', '#718096']);
 
     /** Field labels the detail view writes differently from the field's name. */
     const fieldLabels = { cse: 'Common subexpression elimination', ds: 'Initial step size', bothside: 'Both directions', dims: 'Axes', citations: 'References', kind: 'Type', doi: 'DOI', pmid: 'PMID', url: 'URL', issn: 'ISSN', isbn: 'ISBN', iri: 'IRI', number: 'Issue', venue: 'Published in', voi: 'Variables of interest' };

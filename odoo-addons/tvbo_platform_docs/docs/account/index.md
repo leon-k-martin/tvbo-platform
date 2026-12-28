@@ -14,7 +14,7 @@ Browsing and exporting need no account. A free one adds a place to keep your wor
 your saved models and experiments, and API keys.
 
 - [Create an account](create-account.md): sign up in under a minute.
-- [Save to your account](save-to-account.md): use My Models and API keys.
+- [Save to your account](save-to-account.md): find your models and experiments, and make API keys.
 - [Share &amp; publish](publishing.md): share with a colleague, or publish to the community through review.
 
 | You want to… | Go to |
@@ -23,7 +23,7 @@ your saved models and experiments, and API keys.
 | Account and profile | [`/my`]({{base_url}}/my) |
 | Saved models and experiments | [`/my/models`]({{base_url}}/my/models) |
 | Shared with me | [`/my/shared`]({{base_url}}/my/shared) |
-| Community gallery | [`/tvbo/models/shared`]({{base_url}}/tvbo/models/shared) |
+| Published by everyone | [`/tvbo/kg`]({{base_url}}/tvbo/kg) |
 | API keys | [`/my/api-keys`]({{base_url}}/my/api-keys) |
 
 ## Watch: log in and find your work

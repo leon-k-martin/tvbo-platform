@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""The configurator's sudo routes reach generated schema models only and hide other people's drafts, only administrators reach the schema models in the backend, and generated fields leave Odoo's record API alone.
+"""The public routes that read under sudo reach generated schema models only and hide other people's drafts, only administrators reach the schema models in the backend, and generated fields leave Odoo's record API alone.
 
 Run: ``odoo -u tvbo --test-enable --test-tags /tvbo --stop-after-init``
 """
@@ -10,8 +10,6 @@ from odoo.tools import mute_logger
 
 from odoo.addons.tvbo.models.ingest import SCHEMA_MODELS, _close_backend
 
-PLATFORM_CLASSES = ('ApiKey', 'ModelShare', 'PublicationReview')
-
 
 @tagged('post_install', '-at_install')
 class TestSchemaScope(HttpCase):
@@ -21,66 +19,29 @@ class TestSchemaScope(HttpCase):
         return self.url_open(path, timeout=120)
 
     def test_public_routes_refuse_platform_models(self):
-        for name in PLATFORM_CLASSES:
-            for path in (f'/tvbo/api/configurator/instances/{name}', f'/tvbo/api/configurator/instances/{name}/1'):
+        for name in ('api_key', 'model_share', 'publication_review'):
+            for path in (f'/tvbo/kg/{name}/1', f'/tvbo/kg/{name}/1/json', f'/tvbo/kg/{name}/1/yaml'):
                 self.assertEqual(self._get(path).status_code, 404, path)
 
-    def test_create_route_needs_kg_edit_rights(self):
-        new_test_user(self.env, login='scope_portal', groups='base.group_portal')
-        self.authenticate('scope_portal', 'scope_portal')
-        for name in PLATFORM_CLASSES:
-            result = self.make_jsonrpc_request(f'/tvbo/api/configurator/instances/{name}', {'data': {'name': 'probe'}})
-            self.assertIn('No DB model', result.get('error', ''), name)
-        result = self.make_jsonrpc_request('/tvbo/api/configurator/instances/Dynamics', {'data': {'name': 'portal_probe'}})
-        self.assertFalse(result['success'])
-        self.assertFalse(self.env['tvbo.dynamics'].search([('name', '=', 'portal_probe')]))
-
-    def test_what_a_reviewer_adds_to_the_library_is_public(self):
-        new_test_user(self.env, login='scope_reviewer', groups='base.group_user,tvbo.group_tvbo_reviewer')
-        self.authenticate('scope_reviewer', 'scope_reviewer')
-        owner = new_test_user(self.env, login='scope_drafter', groups='base.group_portal')
-        draft = self.env['tvbo.dynamics'].create({'name': 'scope_private_base'})
-        self.env['tvbo.model_share'].create({'dynamics_id': draft.id, 'owner_user_id': owner.id})
-        result = self.make_jsonrpc_request('/tvbo/api/configurator/instances/Dynamics', {'data': {'name': 'library_probe', 'derived_from_model': draft.id}})
-        self.assertTrue(result['success'], result)
-        self.assertFalse(self.env['tvbo.dynamics'].browse(result['id']).derived_from_model, 'a library record links no draft of someone else')
-        self.authenticate(None, None)
-        self.assertEqual(self._get(f'/tvbo/api/configurator/instances/Dynamics/{result["id"]}').status_code, 200)
-
-    def test_detail_stays_inside_the_schema(self):
+    def test_a_record_is_read_inside_the_schema(self):
         dyn = self.env['tvbo.dynamics'].create({'name': 'scope_probe'})
-        for path in (f'/tvbo/api/configurator/instances/Dynamics/{dyn.id}', f'/tvbo/api/configurator/dynamics/{dyn.id}'):
-            response = self._get(path)
-            self.assertEqual(response.status_code, 200, path)
-            data = response.json()['data']
-            self.assertEqual(data['name'], 'scope_probe', path)
-            self.assertFalse({'create_uid', 'write_uid'} & data.keys(), path)
+        response = self._get(f'/tvbo/kg/dynamics/{dyn.id}/json')
+        self.assertEqual((response.status_code, response.json()['name']), (200, 'scope_probe'))
+        self.assertFalse({'create_uid', 'write_uid'} & response.json().keys())
 
     def test_drafts_are_hidden_from_everyone_but_their_owner(self):
         owner = new_test_user(self.env, login='scope_owner', groups='base.group_portal')
         draft = self.env['tvbo.dynamics'].create({'name': 'scope_draft'})
-        self.env['tvbo.model_share'].create({'dynamics_id': draft.id, 'owner_user_id': owner.id})
-        paths = (
-            '/tvbo/api/configurator/instances/Dynamics?q=scope_draft',
-            f'/tvbo/api/configurator/instances/Dynamics/{draft.id}',
-            '/tvbo/api/configurator/dynamics',
-            f'/tvbo/api/configurator/dynamics/{draft.id}',
-            f'/tvbo/api/kg/dynamics/{draft.id}',
-        )
-        for path in paths:
-            self.assertNotIn(b'scope_draft', self._get(path).content, path)
+        experiment = self.env['tvbo.simulation_experiment'].create({'record_id': 1, 'label': 'scope_draft'})
+        self.env['tvbo.model_share'].create([{'dynamics_id': draft.id, 'owner_user_id': owner.id}, {'experiment_id': experiment.id, 'owner_user_id': owner.id}])
+        pages = [f'/tvbo/kg/dynamics/{draft.id}{view}' for view in ('', '/json', '/yaml', '/report')] + [f'/tvbo/kg/experiment/{experiment.id}/bundle']
+        for path in pages:
+            self.assertEqual(self._get(path).status_code, 404, path)
+        self.assertNotIn(b'scope_draft', self._get(f'/tvbo/api/kg/dynamics/{draft.id}').content)
         self.authenticate('scope_owner', 'scope_owner')
-        for path in paths:
-            self.assertIn(b'scope_draft', self._get(path).content, path)
-
-    def test_bundle_of_another_users_draft_is_not_found(self):
-        owner = new_test_user(self.env, login='bundle_owner', groups='base.group_portal')
-        draft = self.env['tvbo.simulation_experiment'].create({'record_id': 1, 'label': 'bundle_draft'})
-        self.env['tvbo.model_share'].create({'experiment_id': draft.id, 'owner_user_id': owner.id})
-        path = f'/tvbo/api/configurator/experiment/{draft.id}/bundle'
-        self.assertEqual(self._get(path).status_code, 404)
-        self.authenticate('bundle_owner', 'bundle_owner')
-        self.assertNotEqual(self._get(path).status_code, 404)
+        for path in pages[:3] + pages[4:]:
+            self.assertNotEqual(self._get(path).status_code, 404, path)
+        self.assertIn(b'scope_draft', self._get(f'/tvbo/api/kg/dynamics/{draft.id}').content)
 
     @mute_logger('odoo.addons.base.models.ir_model')
     def test_only_administrators_reach_the_schema_models_in_the_backend(self):

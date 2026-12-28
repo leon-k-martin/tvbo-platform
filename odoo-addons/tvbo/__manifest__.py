@@ -24,7 +24,6 @@
         'views/survey_live_session.xml',
         'views/portal_templates.xml',
         'views/portal_dashboard.xml',
-        'views/configurator_templates.xml',
         'views/editor_templates.xml',
         'views/database_views.xml',
         'views/menus.xml',

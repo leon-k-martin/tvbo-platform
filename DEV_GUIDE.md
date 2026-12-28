@@ -136,14 +136,14 @@ tvbo-platform/
 # 1. Start environment
 make dev-up
 
-# 2. Make changes to experiment_builder.js
-#    - Edit odoo-addons/tvbo/static/src/js/experiment_builder.js
+# 2. Make changes to JavaScript, for example the Knowledge Graph
+#    - Edit odoo-addons/tvbo/static/src/js/kg_browser.js
 #    - Save file
 #    - Refresh browser (Ctrl+Shift+R)
 #    - Changes visible immediately!
 
 # 3. Make changes to XML template
-#    - Edit odoo-addons/tvbo/views/configurator_templates.xml
+#    - Edit odoo-addons/tvbo/views/ontology_templates.xml
 #    - Save file
 #    - Run: make dev-update
 #    - Refresh browser
@@ -176,7 +176,7 @@ make restart  # Pulls fresh image from registry
 make update-odoo  # Also upgrades module
 ```
 
-**Note:** CI/CD automatically builds and pushes images on push to `main` or `dev` branches. No manual docker build needed!
+**Note:** CI/CD automatically builds and pushes images on push to `main` or `dev` branches. No manual docker build needed! The build installs the editor package that the GitHub repository variable `TVBO_UI` names, as pip takes it (for example `tvbo-ui==0.1.0`), and stops when the variable is empty.
 
 ## 🐛 Troubleshooting
 

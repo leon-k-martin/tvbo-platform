@@ -24,41 +24,7 @@ KGComponents.pageUrl = item => item.page || (String(item.iri || '').startsWith('
 /** How the browser links a KG record: opened in place by ``/tvbo/kg?open=``. */
 KGComponents.inPlace = (type, id) => `/tvbo/kg?open=${type}:${id}`;
 
-// ============================================================
-// CARD COMPONENT
-// ============================================================
-/**
- * A result card, laid out from the item's KGTypes entry: the type, the title, the byline, a thumbnail or equation beside the description, the facts and the links. What a card shows is set in kg_types.js; how it looks, under `.kg-card` in kg_components.css.
- */
-KGComponents.Card = {
-    render(item, index) {
-        const esc = KGComponents.escapeHtml;
-        const entry = KGTypes.get(item.type);
-        const isOntology = item.type === 'ontology';
-        const title = KGComponents.title(item);
-        const symbol = isOntology && item.symbol && item.symbol !== title ? `<span class="kg-card-symbol">${esc(item.symbol)}</span>` : '';
-        const byline = entry.byline(item);
-        const desc = [item.description, item.definition, item.ontology_instance?.description].find(text => text && text !== title) || '';
-        const equation = entry.equation && item.equation_latex ? `<div class="kg-card-equation">$$${item.equation_latex}$$</div>` : '';
-        const thumb = item.thumbnail ? `<img class="kg-card-thumb" src="${esc(item.thumbnail)}" alt="" loading="lazy" onerror="this.remove()">` : '';
-        const facts = entry.facts.map(fact => fact(item)).filter(Boolean);
-        const links = entry.links.map(link => link(item)).filter(link => link && KGComponents.safeHref(link.href));
-        if (entry.builder && item.id != null) {
-            links.push({ label: 'Open in Experiment Builder', href: `/tvbo/configurator?${entry.builder}=${encodeURIComponent(item.id)}`, local: true });
-        }
-        return `
-            <article class="result-card kg-card" data-idx="${index}" tabindex="0" style="--kg-accent:${entry.color}">
-                <p class="kg-card-type"><i class="${entry.icon}" aria-hidden="true"></i>${esc(isOntology ? item.ontology_type || entry.label : entry.label)}</p>
-                <h3 class="kg-card-title">${esc(title)}${symbol}</h3>
-                ${byline ? `<p class="kg-card-byline">${esc(byline)}</p>` : ''}
-                ${thumb || equation || desc ? `<div class="kg-card-body">${thumb}<div class="kg-card-text">${equation}${desc ? `<p class="kg-card-desc">${esc(desc)}</p>` : ''}</div></div>` : ''}
-                ${facts.length ? `<ul class="kg-card-facts">${facts.map(f => `<li title="${esc(f.value)}">${f.label ? `<span class="kg-fact-label">${esc(f.label)}</span>` : ''}${esc(f.value)}</li>`).join('')}</ul>` : ''}
-                ${links.length ? `<p class="kg-card-links">${links.map(l => `<a class="${l.local ? 'kg-open-builder' : ''}" href="${esc(l.href)}"${l.local ? '' : ' target="_blank" rel="noopener"'} onclick="event.stopPropagation()">${esc(l.label)}</a>`).join('')}</p>` : ''}
-            </article>`;
-    },
-};
-
-// Render Markdown while protecting LaTeX math
+/** *md* as HTML, its LaTeX left for MathJax. The text may be a user's, so markup in it is shown and not applied, and a link leads only to a web address, a mail address or a place on this site. */
 function renderMarkdownWithMath(md) {
     if (!md || typeof md !== 'string') return '';
 
@@ -80,7 +46,7 @@ function renderMarkdownWithMath(md) {
 
     const restoreCode = (html) => {
         codePlaceholders.forEach(({ key, val }) => {
-            html = html.split(key).join(val);
+            html = html.split(key).join(KGComponents.escapeHtml(val));
         });
         return html;
     };
@@ -124,7 +90,7 @@ function renderMarkdownWithMath(md) {
     };
 
     let safe = protectCode(md);
-    safe = protectMath(safe);
+    safe = protectMath(safe).replace(/<(https?:\/\/[^\s<>"]+)>/g, '[$1]($1)').replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
     let html = (window.marked && window.marked.parse)
         ? window.marked.parse(safe)
@@ -132,12 +98,11 @@ function renderMarkdownWithMath(md) {
             .replace(/\n\n/g, '</p><p>')
             .replace(/\n/g, '<br/>');
 
+    html = html.replace(/ href="(?!https?:|mailto:|[/#])[^"]*"/gi, '');
     mathPlaceholders.forEach(({ key, val }) => {
-        html = html.split(key).join(val);
+        html = html.split(key).join(KGComponents.escapeHtml(val));
     });
-    html = restoreCode(html);
-
-    return html;
+    return restoreCode(html);
 }
 
 // ============================================================
@@ -148,7 +113,7 @@ function renderMarkdownWithMath(md) {
  */
 KGComponents.Metadata = {
     /** Fields the detail view shows elsewhere, or that only the page itself uses. */
-    hidden: new Set(['id', 'record_id', 'type', 'name', 'title', 'label', 'description', 'definition', 'thumbnail', 'report_url', 'equation_latex', 'related', 'used_by', 'copies', 'storid', 'tags', 'symbol', 'iri', 'is_a', 'requires', 'ontology_type', 'page', 'references']),
+    hidden: new Set(['id', 'record_id', 'type', 'name', 'title', 'label', 'description', 'definition', 'thumbnail', 'report_url', 'equation_latex', 'related', 'used_by', 'copies', 'storid', 'tags', 'symbol', 'iri', 'is_a', 'requires', 'ontology_type', 'page', 'builder_url', 'references']),
 
     render(item, link = KGComponents.inPlace) {
         const esc = KGComponents.escapeHtml;
@@ -187,10 +152,6 @@ KGComponents.Metadata = {
  * Uses renderMarkdownWithMath (above) for proper LaTeX protection
  */
 KGComponents.DetailPanel = class {
-    constructor(options = {}) {
-        this.options = { ...options };
-    }
-
     /**
      * Render detail HTML for an item
      * @param {Object} item - The item data (can be ontology or database instance)
@@ -301,30 +262,11 @@ KGComponents.DetailPanel = class {
         }
 
         const markdown = md.join('\n');
-        return `<div class="kg-detail-content">${this.renderMarkdown(markdown)}</div>`;
+        return `<div class="kg-detail-content">${renderMarkdownWithMath(markdown)}</div>`;
     }
 
     formatTypeLabel(data) {
         return data.ontology_type || KGTypes.get(data.type).label;
-    }
-
-    renderMarkdown(md) {
-        // Use the global renderMarkdownWithMath (protects LaTeX from markdown parser)
-        if (typeof renderMarkdownWithMath === 'function') {
-            return renderMarkdownWithMath(md);
-        }
-        // Fallback if renderMarkdownWithMath not available yet
-        if (typeof marked !== 'undefined' && marked.parse) {
-            return marked.parse(md);
-        }
-        // Minimal fallback
-        return md
-            .replace(/^### (.+)$/gm, '<h4>$1</h4>')
-            .replace(/^## (.+)$/gm, '<h3>$1</h3>')
-            .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-            .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank">$1</a>')
-            .replace(/\n\n/g, '</p><p>')
-            .replace(/\n/g, '<br/>');
     }
 
     /**
@@ -346,7 +288,6 @@ KGComponents.DetailPanel = class {
 KGComponents.Modal = class {
     constructor(options = {}) {
         this.id = options.id || 'kgModal';
-        this.onClose = options.onClose || (() => {});
         this.onAction = options.onAction || (() => {});
         this.element = null;
         this.isOpen = false;
@@ -445,9 +386,9 @@ KGComponents.Modal = class {
         pageBtn.href = pageUrl || '#';
         pageBtn.style.display = pageUrl ? '' : 'none';
 
-        const builderBtn = this.element.querySelector('.kg-modal-builder-btn:not(.kg-modal-page-btn)');  // shown only for a builderUrl; set per open because the modal is reused
+        const builderBtn = this.element.querySelector('.kg-modal-builder-btn:not(.kg-modal-page-btn)');  // shown only for a record it opens; set per open because the modal is reused
         if (builderBtn) {
-            const builderUrl = data && data.builderUrl;
+            const builderUrl = data?.item?.builder_url;
             builderBtn.href = builderUrl || '#';
             builderBtn.style.display = builderUrl ? '' : 'none';
         }
@@ -499,7 +440,6 @@ KGComponents.Modal = class {
         this.currentData = null;
 
         document.body.style.overflow = '';
-        this.onClose();
     }
 };
 

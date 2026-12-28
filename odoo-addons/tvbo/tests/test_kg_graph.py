@@ -7,6 +7,7 @@ from odoo.tests.common import HttpCase, TransactionCase, new_test_user
 
 from odoo.addons.tvbo.controllers import kg_graph
 from odoo.addons.tvbo.controllers.kg_api import KnowledgeGraphAPI, get_ontology_api
+from odoo.addons.tvbo.models.ingest import store_as_given
 
 
 @tagged('post_install', '-at_install')
@@ -18,6 +19,8 @@ class TestKnowledgeGraph(HttpCase):
         Dyn, Exp = cls.env['tvbo.dynamics'], cls.env['tvbo.simulation_experiment']
         cls.model = Dyn.create({'name': 'KgTestOscillator', 'references': 'KgTest2026', 'parameters': [(0, 0, {'name': 'k', 'value': 1.0}), (0, 0, {'name': 'c', 'value': 0.0}), (0, 0, {'name': 'z', 'value': 0.0})]})
         cls.inline_copy = Dyn.create({'name': 'kgtestoscillator', 'parameters': [(0, 0, {'name': 'k', 'value': 2.0}), (0, 0, {'name': 'c', 'value': 0.5}), (0, 0, {'name': 'z', 'value': 0.0})]})
+        for parameter in (cls.model.parameters | cls.inline_copy.parameters).filtered(lambda parameter: parameter.name in ('c', 'z') and not parameter.value):
+            store_as_given(parameter, {'value': '0.0'})
         cls.study = cls.env['tvbo.study'].create({'citekey': 'KgTest2026'})
         cls.experiment = Exp.create({'label': 'KgTest experiment', 'record_id': 990001, 'dynamics': cls.inline_copy.id})
         cls.owner = new_test_user(cls.env, login='kg_owner', groups='base.group_portal')

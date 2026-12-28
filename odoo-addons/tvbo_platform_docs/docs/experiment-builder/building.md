@@ -6,42 +6,30 @@ sequence: 20
 
 # Build an experiment
 
-The builder is a row of tabs, one per part of the experiment. Fill them in any order. It keeps a single working spec and validates it live in the **YAML Specification** panel on the right. There are three ways to start, and you can mix them.
+The builder is a row of columns: **Explore**, **Specify**, **YAML**, **Generate**, **Run** and **Share**. The switches at the top (**1**) open and close them. All columns show the same experiment, so a change in one is seen in the others at once.
 
-## Watch: build an experiment
+![The builder with its switches, the Explore column and the map of the experiment marked](img/builder.webp)
 
-<video class="o_docs_video" controls preload="metadata" poster="/tvbo_platform_docs/static/img/poster-tvbo-build-an-experiment.webp">
-  <source src="/tvbo_platform_docs/static/video/tvbo-build-an-experiment.mp4" type="video/mp4"/>
-  Your browser cannot play this video.
-  <a href="/tvbo_platform_docs/static/video/tvbo-build-an-experiment.mp4">Download it</a>.
-</video>
+## Explore: find a part
 
-## Start from an example
+**Explore** (**2**) searches the curated models, networks, couplings, integrators and experiments, and lists the studies and simulation tools they go back to. It filters and sorts as the [Knowledge Graph](../knowledge-graph/list-view.md) does: choose a **Class** to list one kind only, and set that class's own filters under it. A click on a card shows the record, **Open** starts from an experiment, and **Use** puts a part into your experiment. A study or a tool has links to the paper or the project instead. **Open a file…** reads a YAML file from your computer.
 
-Open the load control and pick an example. Every tab is prefilled. Export as is, or adjust first. An untouched example exports identical to the curated original.
+## Specify: fill in the experiment
 
-## Build it yourself, tab by tab
+**Specify** (**3**) draws the experiment as a map. A box with a solid border is filled in, a dashed box with a plus sign can be added. Click a box to edit that part, for example the parameters and equations of the model under **Dynamics**. The path above the form leads back to the map.
 
-The tabs (**1**) run across the parts of the experiment. **Download** (**2**) and **Copy Python** (**3**) are covered in [Export & run](export.md).
+![The model of the experiment opened in Specify](img/builder-model.webp)
 
-![The builder General tab, with the tab row, Download, and Copy Python marked](img/builder-general.webp)
+**Figures** at the bottom draws the network, inside the surface of the brain where its nodes have coordinates, and the model on its own. **Undo** takes back the last change, and **New experiment** starts over from the example.
 
-**General** holds the name, label, and description.
+## YAML: check and edit the text
 
-**Dynamics**: click *Add Dynamics Model* and pick the local model. Open the editor to adjust state variables, parameters, and observables. Edited models are tagged so your changes survive export.
+**YAML** shows the experiment as text and checks it against the schema as you type. Errors are listed with the place they are in. **Report** in the same column describes the experiment in words, equations and tables.
 
-![Dynamics tab](img/builder-dynamics.webp)
+![The YAML column beside the map](img/builder-yaml.webp)
 
-**Network**: choose a connectome or a graph generator, then set the **Global Coupling** function. The node count comes from the network; set it by hand only for a purely artificial one.
+## Start from the Knowledge Graph
 
-![Network tab](img/builder-network.webp)
-
-**Integration** sets the scheme and step size. **Observations** takes one or more observation models, each with a source, period, and class reference.
-
-![Observations tab](img/builder-observations.webp)
-
-## Bring a component from the Knowledge Graph
-
-From a [KG](../knowledge-graph/index.md) detail card, send the entity to the builder. It lands in your workspace to refine. Add more the same way, or fill the remaining tabs by hand.
+On the page or card of a model, a network or an experiment in the [Knowledge Graph](../knowledge-graph/index.md), choose **Open in Experiment Builder**. An experiment opens as it is; any other part is put into a new experiment.
 
 Continue with [Export & run](export.md).

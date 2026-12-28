@@ -1,6 +1,6 @@
 # Aligning the TVBO Platform and the tvb-ext-ontology JupyterLab extension
 
-**Status:** superseded on 2026-11-07 by `_dev/ui-elements-concept.md` for phases 3 to 5 (shared UI, notebook widgets, round-trip); phases 1 and 2 (spec contract, KG API contract) still apply · **Audience:** TVBO platform + tvb-ext-ontology maintainers
+**Status:** superseded on 2026-11-07 by `_dev/ui-elements-concept.md` for phases 3 to 5 (shared UI, notebook widgets, round-trip); phases 1 and 2 (spec contract, KG API contract) still apply. · **Audience:** TVBO platform + tvb-ext-ontology maintainers
 
 ## 1. Two products, one engine
 
@@ -17,7 +17,7 @@ differ only in *role* and *host*:
 | Workspace | Experiment Builder → **full `SimulationExperiment` YAML** (+ connectome bundle) | `Workspace` → reduced `{model, parcellation, tractogram, coupling}` |
 | Persistence | per-user (`tvbo.model_share`) | none (local files / BIDS output) |
 | Run | no (exports a runnable bundle) | yes (`onto_api.experiment.run` → BIDS) |
-| KG source | Odoo DB seeded from the tvbo schema, served by `building_blocks_api` | rdflib/SPARQL over the `.ttl`, served by `tvb_ext_ontology/handlers.py` |
+| KG source | Odoo DB seeded from the tvbo schema, served by `controllers/kg_api.py` | rdflib/SPARQL over the `.ttl`, served by `tvb_ext_ontology/handlers.py` |
 
 ## 2. North star
 
@@ -55,9 +55,7 @@ registry of curated blocks, and `SimulationExperiment` semantics. Both UIs are
   network, coupling, observations, integration, events, …, + `transforms`,
   coordinates). Extension = a flat 4-field workspace. *These are not the same
   artifact*, so a platform experiment can't round-trip through the extension.
-- **The KG API.** Two backends answer "give me nodes / links / search /
-  node-detail" with different shapes (`building_blocks_api` JSON vs
-  `handlers.py` SPARQL results). A shared explorer can't target both as-is.
+- **The KG API.** Two backends answer "give me nodes / links / search / node-detail" with different shapes (the platform's JSON vs `handlers.py` SPARQL results). A shared explorer can't target both as-is.
 - **The explorer UI.** Two independent implementations of the same force-graph
   + card/info concepts (Odoo JS vs React).
 - **Curated option lists.** The extension *hardcodes* `parcellationOptions` /
@@ -101,33 +99,17 @@ the 4-field object. Concretely: its `runSimulation`/`exportWorkspace` already
 post `nodeData` to the server, where `construct_metadata` assembles a tvbo
 experiment — change that assembly to emit/round-trip the **canonical YAML**
 (reuse `tvbo`'s experiment assembly so it's identical to the platform's
-`pydantic_loader.dump`). Then:
+YAML download). Then:
 - the platform's **download bundle** (`experiment.yaml` + `connectome.h5`) is
   directly **`SimulationExperiment.from_file`-loadable in the extension** — the
   handoff already works (we built/verified it this session);
 - the extension can **show/edit the YAML** as its workspace, not a lossy form.
 
 ### 4.2 The KG API contract
-Define one HTTP contract — `search`, `node`, `neighbors`, `detail` — returning
-one node/link shape (the schema's IRIs + labels + types). Best path: both
-backends **delegate to a single tvbo KG service** (e.g. `tvbo.api.ontology_api`
-as source of truth) so the platform's `building_blocks_api` and the extension's
-`handlers.py` are thin adapters over identical data. Kill the hardcoded
-parcellation/tractogram lists in `Workspace.tsx` — serve them from the tvbo
-registry like the platform does.
+Define one HTTP contract — `search`, `node`, `neighbors`, `detail` — returning one node/link shape (the schema's IRIs + labels + types). Best path: both backends **delegate to a single tvbo KG service** (e.g. `tvbo.api.ontology_api` as source of truth) so the platform's `controllers/kg_api.py` and the extension's `handlers.py` are thin adapters over identical data. Kill the hardcoded parcellation/tractogram lists in `Workspace.tsx` — serve them from the tvbo registry like the platform does.
 
 ### 4.3 The shared UI: schema-driven component editors
-The atomic unit is **a schema-driven editor for one tvbo class**, not a
-monolithic explorer. The platform already has the prototype:
-`schema_driven_editor.js` (the "SDE") fetches the LinkML schema
-(`/tvbo/api/configurator/schema`) and renders an editor for *any* class — with
-enum handling and bounded recursion for the cyclic schema. (It's currently
-disabled in the platform because it competes with the hand-built Experiment
-Builder tabs — see the `configurator-builder-vs-sde` note — but it is the right
-primitive.) Because it's schema-driven, you get an editor for **every** tvbo
-class for free: `Dynamics`, `Network`, `Coupling`, `Observation`, `Integrator`,
-… The Experiment Builder and the extension Workspace are then just
-*compositions* of these editors.
+The atomic unit is **a schema-driven editor for one tvbo class**, not a monolithic explorer. The package `tvbo-ui` is that editor: it renders a form for every class of the schema, and it is the platform's Experiment Builder.
 
 Package the SDE (+ the explorer's force-graph/card view) once as a
 framework-neutral unit, embedded by every host. Options, cheapest → deepest:
@@ -182,7 +164,7 @@ With 4.1–4.2 in place:
 | **0** | One demo pipeline (done) — shared cinematic toolkit, both videos consistent | workshop | ✅ done |
 | **1** | Extension `Workspace` ⇒ full `SimulationExperiment` YAML; consume the platform bundle | `tvb-ext-ontology` (Workspace.tsx, handlers.py) + tvbo assembly | M |
 | **2** | One KG API contract + retire hardcoded option lists; both backends adapt to `tvbo.api.ontology_api` | both backends + tvbo | M |
-| **3** | Extract the SDE (+ explorer) as framework-neutral **web components** (the per-class editors) | new shared UI pkg; re-enable/port `schema_driven_editor.js`; embed in both hosts | L |
+| **3** | Extract the SDE (+ explorer) as framework-neutral **web components** (the per-class editors) | new shared UI pkg; embed in both hosts | L |
 | **4** | **Notebook widgets**: `tvbo.widgets` wraps the SDE web component as `anywidget` (`DynamicsEditor`, `NetworkEditor`, generic `edit(cls)`) | add `anywidget` + `tvbo/widgets/` | S–M (after 3) |
 | **5** | Round-trip: "Open in JupyterLab" / "Save to account" | both hosts | M |
 
@@ -202,10 +184,6 @@ full extraction.
   web-component path cleanly yields per-component notebook widgets, so it ties
   into the harmonized-UI goal. Drives whether the platform's Experiment Builder
   is rewritten or wraps the shared components.
-- **Build the per-class editors on the existing SDE** (`schema_driven_editor.js`,
-  schema-driven, already covers every class) vs a fresh component library?
-  Reusing the SDE keeps a single schema-driven editor; the cost is the recursion/
-  cycle handling it already wrestles with.
 - **Widget tech** — `anywidget` (recommended; reuses the web component, one
   codebase) vs hand-built `ipywidgets` (already installed, but a separate UI to
   maintain — defeats harmonization).

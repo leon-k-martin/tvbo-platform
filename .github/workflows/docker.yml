@@ -50,5 +50,6 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             CACHE_BUST=${{ github.sha }}
+            TVBO_UI=${{ vars.TVBO_UI }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

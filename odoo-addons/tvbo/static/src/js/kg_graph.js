@@ -16,7 +16,6 @@ class KnowledgeGraphVisualization {
         this.height = 0;
         this.zoom = null;
         this.g = null;
-        this.selectedNode = null;
         this.limit = 500; // Default limit - must be high enough to include core ontology classes
 
         // Ontology classes and untyped instances; each KG type's colour comes from KGTypes.
@@ -155,7 +154,7 @@ class KnowledgeGraphVisualization {
 
     async loadGraph() {
         try {
-            this.showLoading();
+            this.showMessage('Loading knowledge graph…');
 
             // Use limit parameter for better performance
             const url = `/tvbo/api/kg/graph?limit=${this.limit}`;
@@ -170,7 +169,7 @@ class KnowledgeGraphVisualization {
             this.allLinks = data.links || [];
 
             if (this.allNodes.length === 0) {
-                this.showError('No graph data available');
+                this.showMessage('The graph holds no data.', true);
                 return;
             }
 
@@ -181,7 +180,7 @@ class KnowledgeGraphVisualization {
             this.renderLegend(data.stats || {});
         } catch (error) {
             console.error('Failed to load graph:', error);
-            this.showError(`Failed to load graph: ${error.message}`);
+            this.showMessage('The graph could not be loaded.', true);
         }
     }
 
@@ -298,47 +297,29 @@ class KnowledgeGraphVisualization {
         });
     }
 
-    showLoading() {
-        const container = document.getElementById('graphContainer');
-        if (container) {
-            // Clear any existing error messages but keep SVG structure
-            const existing = container.querySelector('.graph-loading');
-            if (!existing) {
-                const loadingDiv = document.createElement('div');
-                loadingDiv.className = 'graph-loading';
-                loadingDiv.style.cssText = 'position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 10; text-align: center;';
-                loadingDiv.innerHTML = `
-                    <div style="font-size: 2rem;">⏳</div>
-                    <p>Loading knowledge graph...</p>
-                `;
-                container.style.position = 'relative';
-                container.appendChild(loadingDiv);
-            }
+    /** Show *text* over the graph, with a button that loads it again after a *failure*. */
+    showMessage(text, failure = false) {
+        this.hideMessage();
+        const message = document.createElement('div');
+        message.className = 'graph-message';
+        message.setAttribute('role', 'status');
+        message.append(text);
+        if (failure) {
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.textContent = 'Try again';
+            retry.addEventListener('click', () => this.loadGraph());
+            message.append(retry);
         }
+        document.getElementById('graphContainer').append(message);
     }
 
-    hideLoading() {
-        const loading = document.querySelector('.graph-loading');
-        if (loading) loading.remove();
-    }
-
-    showError(message) {
-        const container = document.getElementById('graphContainer');
-        if (container) {
-            container.innerHTML = `
-                <div style="display: flex; align-items: center; justify-content: center; height: 100%; color: #e53e3e;">
-                    <div style="text-align: center;">
-                        <div style="font-size: 3rem;">⚠️</div>
-                        <p>${message}</p>
-                        <button onclick="window.kgBrowser?.graphViz?.init()" style="margin-top: 10px; padding: 8px 16px; cursor: pointer;">Retry</button>
-                    </div>
-                </div>
-            `;
-        }
+    hideMessage() {
+        document.querySelector('.graph-message')?.remove();
     }
 
     render() {
-        this.hideLoading();
+        this.hideMessage();
 
         // Create link elements
         const link = this.g.append('g')
@@ -530,11 +511,6 @@ class KnowledgeGraphVisualization {
         }
     }
 
-    resetHighlight() {
-        this.g.selectAll('.node circle').attr('opacity', 1);
-        this.g.selectAll('.links line').attr('opacity', 0.6);
-    }
-
     renderLegend(stats) {
         const legend = document.getElementById('graphLegend');
         if (!legend) return;
@@ -570,6 +546,7 @@ class KnowledgeGraphVisualization {
             this.simulation.stop();
         }
         this.svg?.selectAll('*').remove();
+        this.hideMessage();
     }
 }
 

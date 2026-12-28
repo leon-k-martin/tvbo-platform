@@ -1,5 +1,5 @@
 /**
- * The record section of a card page (``/ontology/<path>`` or ``/tvbo/kg/<type>/<id>``): draws the knowledge-graph item the server embeds as JSON in ``#kg-item``'s ``data-item`` as the browser's modal draws it (its type, the Experiment Builder link, its report and its metadata), with each linked record opening its own page. Needs kg_types.js and kg_components.js, and marked and MathJax for the report.
+ * The record section of a card page (``/ontology/<path>`` or ``/tvbo/kg/<type>/<id>``): draws the knowledge-graph item the server embeds as JSON in ``#kg-item``'s ``data-item`` as the browser's modal draws it (its type, its report and its metadata), with each linked record opening its own page. Needs kg_types.js and kg_components.js, and marked and MathJax for the report.
  */
 (() => {
     const embedded = document.getElementById('kg-item');
@@ -7,11 +7,6 @@
     const item = JSON.parse(embedded.dataset.item);
     const entry = KGTypes.get(item.type);
     document.getElementById('kg-type').textContent = entry.label;
-    const builder = document.getElementById('kg-builder');
-    if (entry.builder) {
-        builder.href = `/tvbo/configurator?${entry.builder}=${encodeURIComponent(item.id)}`;
-        builder.hidden = false;
-    }
     /** The report's bold labels ("**State Equations**") as headings in sentence case, without its own title and description, which the page shows above it; its references as a reference list; each table cell labelled with its column, so a narrow screen can stack a row. */
     const asSections = container => {
         const sentenceCase = text => text.replace(/(?!^)\b([A-Z])([a-z]+)\b/g, (word, first, rest) => first.toLowerCase() + rest);
@@ -51,12 +46,19 @@
     const report = document.getElementById('kg-report');
     if (!item.report_url) return;
     fetch(item.report_url)
-        .then(resp => (resp.ok ? resp.text() : ''))
+        .then(async resp => {
+            if (!resp.ok) throw new Error((await resp.json()).errors);
+            return resp.text();
+        })
         .then(md => {
-            if (!md) return;
             report.innerHTML = `<div class="model-report">${renderMarkdownWithMath(md)}</div>`;
             asSections(report.firstElementChild);
             KGComponents.DetailPanel.typeset(report);
         })
-        .catch(() => {});
+        .catch(error => {
+            const problem = document.createElement('p');
+            problem.className = 'alert alert-warning';
+            problem.textContent = `The report could not be written: ${error.message}`;
+            report.replaceChildren(problem);
+        });
 })();

@@ -28,7 +28,7 @@ Run an experiment you exported from the
 ```python
 from tvbo import SimulationExperiment
 
-experiment = SimulationExperiment.from_file("demo_experiment.yaml")
+experiment = SimulationExperiment.from_file("experiment.yaml")
 result = experiment.run()
 result.plot()
 ```

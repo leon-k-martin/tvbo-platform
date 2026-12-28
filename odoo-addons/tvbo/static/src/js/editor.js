@@ -1,36 +1,45 @@
-/** The editor's page: gives the workspace its host, and the record the address names, as an experiment (`?experiment=12`) or as the part a new one starts from (`?dynamics=12`). */
+/** The Experiment Builder's page: gives the editor its host, and the record the address names, as an experiment (`?experiment=12`) or as the part a new one starts from (`?dynamics=12`). */
 
-const BLOCKS = { dynamics: 'Dynamics', network: 'Network', coupling: 'Coupling', observation: 'Observation', integration: 'Integrator' };
-const API = '/tvbo/api/configurator';
-/** Where a new experiment holds a part it keeps by name; every other part is a value of its own. */
-const KEYED = { observation: (part) => ({ observations: part }), coupling: (part) => ({ network: { coupling: part } }) };
+const query = new URLSearchParams(location.search);
 
-async function specAt(url) {
-    const answer = await fetch(url).then((response) => response.json());
-    if (!answer.success) throw new Error(typeof answer.errors === 'string' ? answer.errors : answer.error);
-    return answer.data;
+/** Where a new experiment holds a record of each type the address can name. */
+const PLACES = {
+    dynamics: record => ({ dynamics: record }),
+    network: record => ({ network: record }),
+    integrator: record => ({ integration: record }),
+    coupling: (record, name) => ({ network: { coupling: { [name]: record } } }),
+    observation: (record, name) => ({ observations: { [name]: record } }),
+};
+
+async function recordOf(type, id) {
+    const answer = await fetch(`/tvbo/kg/${type}/${encodeURIComponent(id)}/json`);
+    if (answer.ok) return answer.json();
+    const errors = answer.status === 422 ? (await answer.json()).errors : 'it does not exist, or you may not see it';
+    throw new Error(typeof errors === 'string' ? errors : errors.map(error => `${error.loc.join('.')}: ${error.msg}`).join('; '));
 }
 
 /** The experiment the address asks for, or undefined when it names none. */
 async function requested() {
-    const query = new URLSearchParams(location.search);
-    if (query.get('experiment')) return specAt(`${API}/experiment/${encodeURIComponent(query.get('experiment'))}/spec`);
-    const block = Object.keys(BLOCKS).find((name) => query.get(name));
-    if (!block) return undefined;
-    const record = await specAt(`${API}/instances/${BLOCKS[block]}/${encodeURIComponent(query.get(block))}/spec`);
-    const name = record.name || block;
-    return { id: 1, label: record.label || name, ...(KEYED[block] ? KEYED[block]({ [name]: record }) : { [block]: record }) };
+    const type = ['experiment', ...Object.keys(PLACES)].find(name => query.get(name));
+    if (!type) return undefined;
+    const record = await recordOf(type, query.get(type));
+    if (type === 'experiment') return record;
+    const name = record.name || type;
+    return { id: 1, label: record.label || name, ...PLACES[type](record, name) };
 }
 
 const editor = document.getElementById('editor');
 document.getElementById('wrap').style.setProperty('--editor-top', `${editor.parentElement.getBoundingClientRect().top + scrollY}px`);
 const [{ httpHost }, spec] = await Promise.all([
     import(editor.dataset.bundle),
-    requested().catch((error) => {
+    requested().catch(error => {
         const problem = document.getElementById('editor-problem');
         problem.textContent = `This record could not be opened: ${error.message}`;
         problem.hidden = false;
     }),
 ]);
-if (spec) editor.spec = spec;
+if (spec) {
+    editor.spec = spec;
+    editor.known = Object.fromEntries(Object.entries({ experiment: 'SimulationExperiment', dynamics: 'Dynamics' }).filter(([type]) => query.has(type)).map(([type, cls]) => [cls, Number(query.get(type))]));
+}
 editor.host = httpHost('/tvbo');

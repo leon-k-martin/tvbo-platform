@@ -1,18 +1,4 @@
-/**
- * Portal "My Models" actions.
- *
- * Two independent sharing mechanisms, plus delete. Buttons opt in via
- * data attributes and call the owner-only jsonrpc endpoints in
- * controllers/portal.py:
- *
- *   Publish workflow (gated by validation + peer review):
- *     data-action="submit"    data-model-id="..."   -> /my/models/<id>/submit
- *     data-action="withdraw"  data-model-id="..."   -> /my/models/<id>/withdraw
- *   Peer-to-peer sharing (instant, no review):
- *     data-action="share"     data-model-id="..."   -> /my/models/<id>/share
- *     data-action="unshare"   data-model-id data-user-id -> /my/models/<id>/unshare
- *   data-action="delete"      data-model-id="..."   -> /my/models/<id>/delete
- */
+/** What an owner does with a saved element on "My models and experiments". A button names its `data-action`, submit, withdraw, share, unshare or delete, and its card the element's sharing entry (`data-share-id`); each calls `/my/models/<id>/<action>` (controllers/portal.py). */
 (function () {
   'use strict';
 
@@ -44,7 +30,7 @@
   }
 
   async function onSubmit(btn) {
-    const id = btn.dataset.modelId;
+    const id = btn.closest('[data-share-id]').dataset.shareId;
     setBusy(btn, true);
     const res = await rpc('/my/models/' + id + '/submit', {});
     if (res.success) {
@@ -59,8 +45,8 @@
   }
 
   async function onWithdraw(btn) {
-    const id = btn.dataset.modelId;
-    if (!window.confirm('Withdraw this model? It will return to a private draft.')) return;
+    const { shareId: id, name } = btn.closest('[data-share-id]').dataset;
+    if (!window.confirm('Take ' + name + ' back? It becomes a private draft again.')) return;
     setBusy(btn, true);
     const res = await rpc('/my/models/' + id + '/withdraw', {});
     if (res.success) window.location.reload();
@@ -68,7 +54,7 @@
   }
 
   async function onShare(btn) {
-    const id = btn.dataset.modelId;
+    const id = btn.closest('[data-share-id]').dataset.shareId;
     const login = window.prompt('Share with which colleague?\nEnter their account login or email:');
     if (!login) return;
     setBusy(btn, true);
@@ -78,7 +64,7 @@
   }
 
   async function onUnshare(btn) {
-    const id = btn.dataset.modelId;
+    const id = btn.closest('[data-share-id]').dataset.shareId;
     const userId = btn.dataset.userId;
     setBusy(btn, true);
     const res = await rpc('/my/models/' + id + '/unshare', { user_id: userId });
@@ -87,8 +73,7 @@
   }
 
   async function onDelete(btn) {
-    const id = btn.dataset.modelId;
-    const name = btn.dataset.modelName || 'this model';
+    const { shareId: id, name } = btn.closest('[data-share-id]').dataset;
     if (!window.confirm('Delete ' + name + '? This cannot be undone.')) return;
     setBusy(btn, true);
     const res = await rpc('/my/models/' + id + '/delete', {});

@@ -6,7 +6,7 @@ These run against the ORM (no live HTTP stack needed):
     odoo -u tvbo --test-enable --test-tags /tvbo --stop-after-init
 """
 import json
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import psycopg2
 
@@ -16,7 +16,8 @@ from odoo.tests.common import TransactionCase, new_test_user
 from odoo.tools import mute_logger
 
 from ..models import ingest, model_sharing
-from ..record_code import TVBO, own_code
+from ..models import pydantic_loader
+from tvbo_ui.guard import TVBO, own_code
 
 
 class TestModelSharing(TransactionCase):
@@ -64,7 +65,7 @@ class TestModelSharing(TransactionCase):
                 self.env.flush_all()
 
     def test_a_record_without_a_sharing_entry_that_nobody_curated_is_hidden(self):
-        """What belongs to no saved element is curated only if the seed made it or a reviewer added it to the library; anything else lost its sharing entry and was never published, whoever made it."""
+        """What belongs to no saved element is curated only if the seed made it or an administrator added it to the library; anything else lost its sharing entry and was never published, whoever made it."""
         public = self.env.ref('base.public_user')
         left_behind = self._made_by(self.alice)['tvbo.dynamics'].create({'name': 'left_behind'})
         copied = self._made_by(self.reviewer)['tvbo.dynamics'].create({'name': 'copy_of_a_draft'})
@@ -92,7 +93,7 @@ class TestModelSharing(TransactionCase):
         self.assertFalse(rng.exists(), 'nested range removed')
         self.assertFalse(channel.exists(), 'exclusive coupling input removed')
 
-    def test_a_save_from_the_builder_keeps_the_coupling_inputs(self):
+    def test_the_coupling_inputs_are_not_counted_among_a_models_own_children(self):
         channel = self.env['tvbo.coupling_input'].create({'name': 'c_glob'})
         dyn = self.Dyn.create({'name': 'share_resave', 'coupling_inputs': [(6, 0, channel.ids)]})
         self.assertNotIn(channel, [record for records in dyn._saved_model_children() for record in records])
@@ -124,14 +125,11 @@ class TestModelSharing(TransactionCase):
         self.assertEqual((kept.publication_state, kept.owner_user_id), ('published', self.env['res.users']), 'what was published outlives its owner')
         self.assertFalse(self._hidden_from(self.bob, published))
 
-    def test_an_experiment_is_run_for_validation_only_where_nothing_a_user_wrote_can_act(self):
-        """The smoke-test runs what a user wrote: not with a tvbo that runs an equation that is Python, and never an experiment that names code of its own."""
-        named = {'functions': {'f': {'source_code': 'data[::2]'}}}
-        for refuses, spec, ran in ((False, {}, False), (True, named, False), (True, {}, True)):
-            experiment = Mock(**{'model_dump.return_value': spec})
-            with patch.object(model_sharing, 'refuses_code_in_records', return_value=refuses):
-                self.assertEqual(self.Share._try_short_run(experiment)[0], ran)
-            self.assertEqual(experiment.run.called, ran)
+    def test_an_experiment_is_tried_for_validation(self):
+        spec = {'id': 1, 'dynamics': {'name': 'm', 'state_variables': {'x': {'equation': {'rhs': '-x'}, 'initial_value': 1.0}}}, 'integration': {'method': 'Heun', 'step_size': 0.1, 'duration': 1e12}}
+        with_code = {**spec, 'dynamics': {**spec['dynamics'], 'functions': {'f': {'name': 'f', 'source_code': 'data[::2]'}}}}
+        checks = [self.Share._vcheck_runnable('experiment', pydantic_loader.validate(held, 'SimulationExperiment')) for held in (spec, with_code)]
+        self.assertEqual([(check['ok'], check.get('skipped', False)) for check in checks], [(True, False), (True, True)])
 
     def test_the_code_a_record_holds_and_the_outside_files_it_names_are_found(self):
         called = {'module': 'os', 'name': 'mkdir'}
@@ -240,7 +238,7 @@ class TestModelSharing(TransactionCase):
         self.assertEqual(share.part_ids.mapped(lambda part: (part.res_model, part.res_id)), [('tvbo.parameter', parameter.id), ('tvbo.state_variable', missed.id)], 'each recorded once')
 
     def test_a_child_is_recorded_only_for_the_owner_who_made_it(self):
-        """A model's child is its part when its owner made it, whoever made the model; one whose maker is gone or that a reviewer added to the library is not."""
+        """A model's child is its part when its owner made it, whoever made the model; one whose maker is gone or that an administrator added to the library is not."""
         pushed = self._made_by(self.env.ref('base.public_user'))['tvbo.dynamics'].create({'name': 'pushed_before_keys_acted'})
         saved_later = self._made_by(self.alice)['tvbo.parameter'].create({'name': 'saved_later_by_the_owner'})
         pushed.parameters = saved_later

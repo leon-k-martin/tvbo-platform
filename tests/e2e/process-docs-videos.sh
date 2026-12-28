@@ -116,8 +116,4 @@ for v in "$VID_OUT"/*.mp4; do
   echo "↻ poster-$name.webp  (from $name.mp4 @ ${pt}s)"
 done
 
-# Above the raw-input guard: the poster pass above runs with an empty RAW_DIR, and
-# the homepage clips are re-cut from the encoded mp4s, so they must refresh too.
-python3 "$HERE/make-landing-clips.py" || echo "landing clips skipped" >&2
-
 [ "$found" = 1 ] || { echo "no *.webm/*.mp4 in $RAW_DIR" >&2; exit 1; }

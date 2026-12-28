@@ -34,7 +34,7 @@ _files = ByteLru(48 * 1024 * 1024)
 def _cache_control():
     """A week for `?v=`-busted links, revalidate-always for the rest.
 
-    Most templates carry a cache-buster, but several links do not — the three.js bundle, the OBJ mesh, the portal scripts — and a blanket week on those means an edit does not reach a returning browser until it expires. They still cost only a 304 each, because of the ETag below.
+    Most templates carry a cache-buster, but several links do not — the three.js bundle, the portal scripts — and a blanket week on those means an edit does not reach a returning browser until it expires. They still cost only a 304 each, because of the ETag below.
     """
     return CACHE_VERSIONED if request.httprequest.args.get("v") else CACHE_PLAIN
 
@@ -55,10 +55,7 @@ def json_payload(data, status=200, headers=()):
 def _load(path):
     """Return (etag, raw_or_None, gzipped_or_None), recompressing when it changes.
 
-    Only one encoding is kept. Caching both would spend 26 MB of the budget on
-    the 19.5 MB OBJ mesh alone and evict every stylesheet behind it; since every
-    real client sends ``Accept-Encoding: gzip``, the raw bytes are held only for
-    files that do not compress, and an identity request for the rest re-reads.
+    Only one encoding is kept, so the budget holds more files: since every real client sends ``Accept-Encoding: gzip``, the raw bytes are held only for files that do not compress, and an identity request for the rest re-reads.
     """
     st = os.stat(path)
     stamp = (st.st_mtime_ns, st.st_size)

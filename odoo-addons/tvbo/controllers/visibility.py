@@ -5,9 +5,9 @@ from odoo.http import request
 from ..models.ingest import SCHEMA_MODELS
 
 
-def visible_records(model_name, domain=(), **search):
-    """The records of ``model_name`` matching *domain* that the current user may see (``ModelShare.visibility_domain``), read under sudo. Further arguments go to ``search``."""
-    return request.env[model_name].sudo().search([*domain, *request.env['tvbo.model_share'].visibility_domain(model_name)], **search)
+def visible_records(model_name, domain=()):
+    """The records of ``model_name`` matching *domain* that the current user may see (``ModelShare.visibility_domain``), read under sudo."""
+    return request.env[model_name].sudo().search([*domain, *request.env['tvbo.model_share'].visibility_domain(model_name)])
 
 
 def visible_record(model_name, rec_id):
@@ -27,10 +27,9 @@ def visible_along(records, path, hidden_ids):
     return records
 
 
-def read_visible(records, names=None, hidden_ids=None):
-    """``records.read(names)`` for a public route, every field when no *names* are given: without the links that leave the schema (users, platform records) and without those to records the current user may not see."""
-    fields = {name: field for name, field in records._fields.items() if (not names or name in names) and (not field.relational or field.comodel_name in SCHEMA_MODELS)}
-    hidden_ids = hidden_ids or records.env['tvbo.model_share'].hidden_ids()
+def read_visible(records, hidden_ids):
+    """Every field of *records* for a public route: without the links that leave the schema (users, platform records) and without those to records the current user may not see, by *hidden_ids*."""
+    fields = {name: field for name, field in records._fields.items() if not field.relational or field.comodel_name in SCHEMA_MODELS}
     rows = records.read(list(fields))
     for name, field in fields.items():
         if not field.relational:

@@ -1,4 +1,4 @@
-import { test, Page, BrowserContext } from '@playwright/test';
+import { test, Page, BrowserContext, Locator } from '@playwright/test';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 
@@ -17,7 +17,6 @@ const BASE = process.env.BASE_URL || 'http://localhost:8169';
 const DB = process.env.DOCS_DB || 'tvbo_dev';
 const USER = process.env.DOCS_USER || 'docs-demo';
 const PASS = process.env.DOCS_PASS || 'DocsDemo-2026';
-const EXP = process.env.DOCS_EXPERIMENT_ID || '2';
 const RAW = path.resolve(__dirname, '..', 'screencast-raw');
 const SIZE = { width: 1280, height: 720 };
 fs.mkdirSync(RAW, { recursive: true });
@@ -70,16 +69,24 @@ class Cast {
     await el.scrollIntoViewIfNeeded({ timeout: 1500 }).catch(() => {});
     const box = await el.boundingBox({ timeout: 1500 }).catch(() => null);
     if (!box) return;
+    await this.moveTo(box.x + box.width / 2, box.y + box.height / 2);
+  }
+  async moveTo(x: number, y: number) {
     await this.page.evaluate(
-      ([x, y]) => (window as unknown as { __moveCur?: (x: number, y: number) => void }).__moveCur?.(x, y),
-      [box.x + box.width / 2, box.y + box.height / 2],
+      ([left, top]) => (window as unknown as { __moveCur?: (x: number, y: number) => void }).__moveCur?.(left, top),
+      [x, y],
     );
     await sleep(700);
   }
-  // The builder's panels keep Playwright's actionability checks from ever passing
-  // (bootstrap btn-check labels, a canvas that never settles), so locator.click()
-  // and .fill() just burn their timeouts and record a cast where nothing happens.
-  // Drive the DOM directly instead — the cursor above still shows where it lands.
+  /** Moves the cursor to `target` and clicks it. Playwright's locators see into the editor's shadow roots, which the selectors of the other steps do not. */
+  async press(target: Locator, dwell = 800) {
+    await target.scrollIntoViewIfNeeded({ timeout: 8000 });
+    const box = (await target.boundingBox())!;
+    await this.moveTo(box.x + box.width / 2, box.y + box.height / 2);
+    await target.click();
+    await sleep(dwell);
+  }
+  // Drives the DOM directly: a page that is still settling keeps Playwright's actionability checks waiting, and the cursor shows where the click lands.
   async click(sel: string, dwell = 800) {
     await this.to(sel);
     await this.page.evaluate((s) => (document.querySelector(s) as HTMLElement | null)?.click(), sel);
@@ -100,25 +107,6 @@ class Cast {
       ?.dispatchEvent(new Event('change', { bubbles: true })), sel);
     await sleep(dwell);
   }
-  // Picks the option whose visible text matches, so the cast is not tied to
-  // database ids that shift between refreshes of the knowledge base.
-  async pick(sel: string, label: RegExp, dwell = 1200) {
-    await this.to(sel);
-    const value = await this.page.evaluate(
-      ([s, src, flags]) => [...((document.querySelector(s) as HTMLSelectElement | null)?.options || [])]
-        .find((o) => new RegExp(src, flags).test(o.text.trim()))?.value,
-      [sel, label.source, label.flags] as [string, string, string],
-    );
-    if (value !== undefined) {
-      await this.page.evaluate(([s, v]) => {
-        const el = document.querySelector(s) as HTMLSelectElement | null;
-        if (!el) return;
-        el.value = v;
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-      }, [sel, value] as [string, string]);
-    }
-    await sleep(dwell);
-  }
 }
 
 // Pages the casts record. Warming them once compiles the QWeb templates and
@@ -127,7 +115,7 @@ class Cast {
 // the video does not open on a long white cold-load.
 const WARM_URLS = [
   `${BASE}/tvbo/kg`,
-  `${BASE}/tvbo/configurator?experiment=${EXP}`,
+  `${BASE}/tvbo/configurator`,
   `${BASE}/web/login`,
   `${BASE}/my/models`,
   `${BASE}/my/api-keys`,
@@ -163,9 +151,9 @@ test('cast: knowledge-graph tour', async ({ browser }) => {
     // click was best-effort and barely dwelt.
     await c.page.goto(`${BASE}/tvbo/kg#graph`, { waitUntil: 'load', timeout: 30000 });
     // Fallback: if the hash did not activate the graph, use the toggle.
-    const graphOn = await c.page.locator('#graphContainer:not(.hidden)')
+    const graphOn = await c.page.locator('#graphContainer')
       .first().waitFor({ state: 'visible', timeout: 8000 }).then(() => true).catch(() => false);
-    if (!graphOn) await c.click('#graphViewBtn');
+    if (!graphOn) await c.click('.view-btn[value=graph]');
     // Wait for the force-directed layout to actually draw nodes before dwelling.
     await c.page.waitForSelector('#graphSvg circle', { timeout: 30000 }).catch(() => {});
     await sleep(4200);                        // let the layout settle — the payoff shot
@@ -176,41 +164,24 @@ test('cast: knowledge-graph tour', async ({ browser }) => {
 });
 
 test('cast: build an experiment', async ({ browser }) => {
-  // Heaviest cast by far: video capture plus the builder's WebGL scene starves the
-  // page's main thread, so each step lands far slower than it plays back. The dead
-  // time is cut out afterwards by process-docs-videos.sh.
-  test.setTimeout(600_000);
-  //
-  // Starts from an EMPTY builder and actually fills it in. Deep-linking a saved
-  // experiment (?experiment=N) made a cast of four tab clicks over a form that
-  // was already complete — 83s in which nothing visibly happened.
   await record(browser, 'tvbo-build-an-experiment', async (c) => {
-    // domcontentloaded, not load: the builder pulls the whole model catalogue and a
-    // three.js scene, so waiting for `load` idles the cast for ~30s on a ready page.
-    await c.page.goto(`${BASE}/tvbo/configurator`, { waitUntil: 'domcontentloaded', timeout: 60000 });
-    await c.page.waitForSelector('#experimentName', { timeout: 25000 }).catch(() => {});
-    await sleep(1200);
-
-    await c.type('#experimentName', 'Resting-state alpha', 400);
-    await c.type('#experimentLabel', 'alpha-84', 700);
-
-    await c.click('[data-bs-target="#dynamics-panel"]', 500);
-    await c.click('#addDynamicsModel', 600);
-    await c.page.waitForSelector('#editorBaseModel', { state: 'visible', timeout: 10000 }).catch(() => {});
-    await c.pick('#editorBaseModel', /^JansenRit$/, 1800);
-
-    await c.click('[data-bs-target="#network-panel"]', 500);
-    await c.type('#customNetworkLabel', 'Desikan-Killiany', 300);
-    await c.type('#customGlobalCoupling', '0.05', 300);
-    await c.type('#randomNodeCount', '84', 300);
-    await c.click('#generateRandomNetwork', 2600);   // the 3D panel draws the network
-
-    await c.click('[data-bs-target="#integration-panel"]', 500);
-    await c.pick('#integratorMethod', /^Heun$/, 600);
-    await c.type('#integratorDuration', '2000', 800);
-
-    // The payoff: the whole thing as one schema-valid specification.
-    await c.click('[data-bs-target="#preview-panel"]', 2800);
+    const { page } = c;
+    const button = (name: string | RegExp) => page.getByRole('button', { name }).first();
+    const column = (name: string) => page.locator('tvbo-stepper').getByRole('button', { name, exact: true });
+    await page.goto(`${BASE}/tvbo/configurator`, { waitUntil: 'domcontentloaded' });
+    await button(/^Dynamics/).waitFor({ timeout: 30000 });
+    await sleep(2500);
+    // The model: its box in the map, then another one from Explore in its place.
+    await c.press(button(/^Dynamics/), 1800);
+    await c.press(page.getByLabel('Search', { exact: true }).first(), 300);
+    await page.keyboard.type('JansenRit', { delay: 90 });
+    await sleep(1800);
+    await c.press(page.getByRole('button', { name: 'Use JansenRit', exact: true }), 2600);
+    await c.press(page.getByRole('navigation', { name: 'Path to this part' }).getByRole('button').first(), 1600);
+    // The payoff: the whole experiment as one text that passes the check, ready to download.
+    await c.press(column('Explore'), 800);
+    await c.press(column('YAML'), 2600);
+    await c.press(column('Share'), 2600);
   });
 });
 

@@ -37,12 +37,12 @@ Find and compare models in the Knowledge Graph:
   <a href="/tvbo_platform_docs/static/video/tvbo-knowledge-graph-tour.mp4">Download it</a>.
 </video>
 
-Assemble and export a runnable experiment in the browser:
+Assemble an experiment in the browser:
 
-<video class="o_docs_video" controls preload="metadata" poster="/tvbo_platform_docs/static/img/poster-tvbo-experiment-builder-workflow.webp">
-  <source src="/tvbo_platform_docs/static/video/tvbo-experiment-builder-workflow.mp4" type="video/mp4"/>
+<video class="o_docs_video" controls preload="metadata" poster="/tvbo_platform_docs/static/img/poster-tvbo-build-an-experiment.webp">
+  <source src="/tvbo_platform_docs/static/video/tvbo-build-an-experiment.mp4" type="video/mp4"/>
   Your browser cannot play this video.
-  <a href="/tvbo_platform_docs/static/video/tvbo-experiment-builder-workflow.mp4">Download it</a>.
+  <a href="/tvbo_platform_docs/static/video/tvbo-build-an-experiment.mp4">Download it</a>.
 </video>
 
 Run the same experiment in Python:
@@ -67,5 +67,5 @@ Run the same experiment in Python:
 
 - [Getting Started](../index.md) — browse, build, run, and save.
 - [Knowledge Graph](../knowledge-graph/index.md) — search models, networks, couplings, and studies.
-- [Experiment Builder](../experiment-builder/index.md) — assemble and run an experiment.
+- [Experiment Builder](../experiment-builder/index.md) — assemble an experiment and download it.
 - [Python package](../python-package/index.md) — run experiments in Python. Full docs at [virtual-twin.github.io/tvbo](https://virtual-twin.github.io/tvbo/).

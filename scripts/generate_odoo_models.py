@@ -30,10 +30,7 @@ DEFAULT_OUT = REPO / "odoo-addons" / "tvbo" / "models" / "schema_models.py"
 
 
 def _default_schema() -> Path:
-    """Locate tvbo_datamodel.yaml across the layouts we may run in: a flat PyPI
-    install (schema shipped as package data), an editable checkout (extra nesting
-    level), or a /tmp mount. Mirrors building_blocks_api._locate_schema_file so
-    build-time generation resolves the same ground truth the runtime API does."""
+    """Locate tvbo_datamodel.yaml across the layouts we may run in: a flat PyPI install (schema shipped as package data), an editable checkout (extra nesting level), or a /tmp mount."""
     candidates = []
     try:
         import tvbo  # noqa: WPS433
@@ -45,7 +42,6 @@ def _default_schema() -> Path:
     candidates += [
         Path("/tmp/tvbo/schema/tvbo_datamodel.yaml"),
         Path("/tmp/tvbo/tvbo/schema/tvbo_datamodel.yaml"),
-        Path("/tvbo/schema/tvbo_datamodel.yaml"),
         REPO.parent / "tvbo" / "schema" / "tvbo_datamodel.yaml",
     ]
     for cand in candidates:

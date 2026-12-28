@@ -43,8 +43,6 @@
 .tvbo-card-page .btn { min-height: 2.25rem; }
 .tvbo-card-page .btn-primary { background: var(--card-accent-strong); background-image: none; border-color: var(--card-accent-strong); color: #fff; }
 .tvbo-card-page .btn-primary:hover, .tvbo-card-page .btn-primary:focus-visible { background: #155585; border-color: #155585; color: #fff; }
-.tvbo-card-page .btn-outline-secondary { background: #fff; border-color: var(--card-control); color: var(--card-ink); }
-.tvbo-card-page .btn-outline-secondary:hover, .tvbo-card-page .btn-outline-secondary:focus-visible, .tvbo-card-page .btn-outline-secondary.show { background: var(--card-surface); border-color: var(--card-ink-2); color: var(--card-ink); }
 .tvbo-card-page .dropdown-header { color: var(--card-ink-2); font-size: 0.8125rem; padding-top: 0.5rem; }
 
 /* The neighbourhood graph: the term filled, other terms outlined, counts and literals quieter, mappings dashed; its panel is as tall as the text beside it, within bounds, and a graph that grows scrolls inside it. */

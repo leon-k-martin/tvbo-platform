@@ -37,8 +37,10 @@ from markupsafe import Markup
 from odoo import SUPERUSER_ID, _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
-from ..record_code import own_code, refuses_code_in_records
-from .ingest import SCHEMA_MODELS, markers
+from tvbo.utils import to_dict
+from tvbo_ui import apart
+
+from .ingest import MADE, SCHEMA_MODELS, _camel_to_snake, _create_record, markers, store_as_given, unset_fields
 
 _logger = logging.getLogger(__name__)
 
@@ -54,17 +56,26 @@ REVIEWER_GROUP = 'tvbo.group_tvbo_reviewer'
 
 # A share targets exactly one saved element; these are the supported kinds, a kind that may contain another after it.
 _TARGET_FIELDS = {
-    'dynamics_id': ('tvbo.dynamics', 'Dynamics', 'model'),
-    'experiment_id': ('tvbo.simulation_experiment', 'SimulationExperiment', 'experiment'),
-    'study_id': ('tvbo.study', 'Study', 'study'),
+    'dynamics_id': ('tvbo.dynamics', 'model'),
+    'experiment_id': ('tvbo.simulation_experiment', 'experiment'),
+    'study_id': ('tvbo.study', 'study'),
 }
 _LIBRARY = '__tvbo_library__'
-"""Namespace of the external IDs that mark a record a reviewer added to the library (:meth:`ModelShare.curate`). It is no addon, so an upgrade never prunes these rows, and Odoo drops each with its record."""
+"""Namespace of the external IDs that mark a record an administrator added to the library (:meth:`ModelShare.curate`). It is no addon, so an upgrade never prunes these rows, and Odoo drops each with its record."""
 
 
 def _share_field(model_name):
     """The share field that targets ``model_name``, or ``None`` for models that are never shared."""
-    return next((fname for fname, (model, _c, _k) in _TARGET_FIELDS.items() if model == model_name), None)
+    return next((fname for fname, (model, _kind) in _TARGET_FIELDS.items() if model == model_name), None)
+
+
+BUILDER_TYPES = ('experiment', 'dynamics', 'network', 'integrator', 'coupling', 'observation')
+"""The Knowledge Graph's types of record the Experiment Builder opens: an experiment as it is, any other as a part of a new one (``static/src/js/editor.js``)."""
+
+
+def builder_url(entity_type, record_id):
+    """The address that opens a record in the Experiment Builder; None for a type it does not open."""
+    return f'/tvbo/configurator?{entity_type}={record_id}' if entity_type in BUILDER_TYPES else None
 
 
 class ModelShare(models.Model):
@@ -95,18 +106,6 @@ class ModelShare(models.Model):
         default=lambda self: self.env.user.id,
         help='User who saved the element; empty once that user was deleted. Only a published element outlives its owner.')
 
-    # ------------------------------------------------------------------ #
-    # Peer-to-peer sharing (distinct from publishing).
-    #
-    #   sharing    = grant specific, named collaborators access to *this* copy.
-    #                Instant, owner-controlled, NOT peer-reviewed, NOT public.
-    #   publishing = make it visible to EVERYONE in the community gallery and
-    #                Knowledge Graph. Gated by validation + peer review below.
-    #
-    # The two are orthogonal: an element can be shared with a colleague while a
-    # draft, and it can be published without ever being p2p-shared. Access is the
-    # union: owner OR listed collaborator OR published.
-    # ------------------------------------------------------------------ #
     shared_user_ids = fields.Many2many(
         'res.users', 'tvbo_model_share_user_rel', 'share_id', 'user_id',
         string='Shared with', copy=False,
@@ -136,9 +135,6 @@ class ModelShare(models.Model):
              'validation, awaiting a reviewer. Changes requested: a reviewer '
              'sent it back. Published: approved and visible to everyone.')
 
-    # Legacy effective visibility — computed mirror so every existing read path
-    # (community gallery, Knowledge Graph, REST API) keeps working. ``shared``
-    # iff the element is published; otherwise ``private``.
     visibility = fields.Selection(
         selection=[('private', 'Private'), ('shared', 'Shared')],
         string='Visibility', compute='_compute_visibility', store=True, index=True,
@@ -208,7 +204,7 @@ class ModelShare(models.Model):
     @api.depends('dynamics_id', 'experiment_id', 'study_id')
     def _compute_element_kind(self):
         for share in self:
-            share.element_kind = share._target_meta()[2]
+            share.element_kind = _TARGET_FIELDS.get(share._target_field(), (False, False))[1]
 
     @api.depends('dynamics_id', 'experiment_id', 'study_id', 'publication_state')
     @api.depends_context('uid')
@@ -256,10 +252,6 @@ class ModelShare(models.Model):
         fname = self._target_field()
         return self.sudo()[fname] if fname else self.env['tvbo.dynamics']
 
-    def _target_meta(self):
-        """(odoo_model, pydantic_class, kind) for the current target."""
-        return _TARGET_FIELDS.get(self._target_field(), (False, False, False))
-
     # ------------------------------------------------------------------ #
     # Access resolution — the single rule every read path should use.
     # ------------------------------------------------------------------ #
@@ -269,8 +261,61 @@ class ModelShare(models.Model):
         self.ensure_one()
         self.env['tvbo.share_part'].sudo().create([{'share_id': self.id, 'res_model': record._name, 'res_id': record.id} for records in made for record in records if record != self.target])
 
+    @api.model
+    @api.private
+    def of(self, model_name, rec_id):
+        """The sharing entry of the element *rec_id* of *model_name*; empty for a record nobody saved."""
+        share_field = _share_field(model_name)
+        return self.search([(share_field, '=', rec_id)]) if share_field else self.browse()
+
+    @api.private
+    def page_url(self):
+        """The address of this element's page in the Knowledge Graph."""
+        return f'/tvbo/kg/{self._target_field().removesuffix("_id")}/{self.target.id}'
+
+    @api.private
+    def editor_url(self):
+        """The address that opens this element in the Experiment Builder (:func:`builder_url`)."""
+        return builder_url(self._target_field().removesuffix('_id'), self.target.id)
+
+    @api.model
+    @api.private
+    def saved_as(self, spec):
+        """The sharing entry of the current user's element that saving *spec* replaces: the one of its class and name; empty where there is none."""
+        share_field = _share_field('tvbo.' + _camel_to_snake(type(spec).__name__))
+        if not share_field:
+            raise ValueError(_('Only models, experiments and studies are saved to an account.'))
+        owned = self.sudo().search([(share_field, '!=', False), ('owner_user_id', '=', self.env.uid)])
+        rec_name = owned.mapped(share_field)._rec_name
+        name = getattr(spec, rec_name)
+        return owned.filtered(lambda share: name and share.target[rec_name] == name)[:1]
+
+    @api.model
+    @api.private
+    def save_element(self, spec):
+        """Save *spec*, a model, an experiment or a study as a validated tvbo object, as the current user's, and return its sharing entry: a new private draft, or in place of the element of that name they own, which keeps its id, its collaborators and its history and goes back to draft if it was reviewed. A save that fails changes nothing."""
+        model_name = 'tvbo.' + _camel_to_snake(type(spec).__name__)
+        share_field = _share_field(model_name)
+        with self.env.cr.savepoint():
+            share = self.saved_as(spec)
+            made = {MADE: []}
+            record = self.env[model_name].sudo().browse(_create_record(self.env, model_name, spec.model_dump(mode='python', by_alias=True, exclude_none=True), made))
+            if share:
+                parts = share.part_ids.records()
+                share.target._take_over(record)
+                made[MADE].remove(record)
+                for records in [*parts, record]:
+                    records.exists().unlink()
+                share.part_ids.gone().unlink()
+                if share.publication_state in ('in_review', 'published'):  # what is stored is no longer what was reviewed
+                    share.withdraw()
+            else:
+                share = self.sudo().create({share_field: record.id, 'owner_user_id': self.env.uid})
+            share.hold(made[MADE])
+        return share
+
     def _made_with(self):
-        """What a push or a save from the builder made for this element: the records reached from it through records its maker created in the same transaction, and for a model the children its owner made, which the builder writes afresh at every save. What the seed made, a record whose maker was deleted and a record a reviewer added to the library are none of them."""
+        """What was made for this element: the records reached from it through records its maker created in the same transaction, and for a model the children its owner made (:meth:`Dynamics._saved_model_children`). What the seed made, a record whose maker was deleted and a record an administrator added to the library are none of them."""
         target = self.target
         maker = target.create_uid
         made, reached = [target], {target}
@@ -352,11 +397,11 @@ class ModelShare(models.Model):
         return functools.cache(lambda model_name: {*hidden._record_ids(model_name), *saved._stray_ids(model_name)})
 
     def _stray_ids(self, model_name):
-        """For every saved element, the IDs of the ``model_name`` records that belong to none of them, that the seed did not make and that no reviewer added to the library: what a save, a push or an edit left without a sharing entry. Nobody published them, so nobody sees them."""
+        """For every saved element, the IDs of the ``model_name`` records that belong to none of them, that the seed did not make and that no administrator added to the library: what a save, a push or an edit left without a sharing entry. Nobody published them, so nobody sees them."""
         return self.env[model_name].sudo().search([('create_uid', '!=', SUPERUSER_ID), ('id', 'not in', [*self._library_ids(model_name), *self._record_ids(model_name)])]).ids
 
     def _library_ids(self, model_name):
-        """IDs of the ``model_name`` records a reviewer added to the library (:meth:`curate`)."""
+        """IDs of the ``model_name`` records an administrator added to the library (:meth:`curate`)."""
         return self.env['ir.model.data'].sudo().search([('module', '=', _LIBRARY), ('model', '=', model_name)]).mapped('res_id')
 
     @api.model
@@ -419,12 +464,15 @@ class ModelShare(models.Model):
         runnable smoke-test on a node without a simulation runtime installed).
         """
         self.ensure_one()
-        _model, _cls, kind = self._target_meta()
+        from ..controllers.records import validate_record
+
+        kind = self.element_kind
+        obj, errors = validate_record(self.target)
         checks = [
             self._vcheck_metadata(kind),
-            self._vcheck_schema(kind),
+            self._vcheck_schema(errors),
             self._vcheck_references(kind),
-            self._vcheck_runnable(kind),
+            self._vcheck_runnable(kind, obj),
         ]
         passed = all(c['ok'] for c in checks if not c.get('skipped'))
         report = {
@@ -462,15 +510,8 @@ class ModelShare(models.Model):
                       else 'Missing: ' + ', '.join(problems) + '.',
         }
 
-    def _vcheck_schema(self, kind):
-        """Re-validate the element against the TVBO (LinkML/pydantic) schema."""
-        obj, errors = self._validate_against_schema()
-        if errors == 'unavailable':
-            return {'id': 'schema', 'label': 'Schema validity', 'ok': True, 'skipped': True,
-                    'detail': 'Schema validator unavailable in this context; skipped.'}
-        if errors == 'not_found':
-            return {'id': 'schema', 'label': 'Schema validity', 'ok': False,
-                    'detail': 'The element could not be resolved for validation.'}
+    def _vcheck_schema(self, errors):
+        """The schema check, from the *errors* the schema has with the element."""
         if errors:
             preview = self._format_schema_errors(errors)
             return {'id': 'schema', 'label': 'Schema validity', 'ok': False,
@@ -493,57 +534,26 @@ class ModelShare(models.Model):
         return {'id': 'references', 'label': 'Reference integrity', 'ok': True,
                 'detail': 'All referenced building blocks are public or your own.'}
 
-    def _vcheck_runnable(self, kind):
-        """Best-effort runnable smoke-test (experiments only).
-
-        Materialises the validated experiment through the ``tvbo`` package and
-        attempts a very short run. If no simulation runtime is installed on this
-        node, the check is *skipped* (not failed) and the reviewer is prompted to
-        run it manually — the web tier is not expected to carry heavy backends.
-        """
+    def _vcheck_runnable(self, kind, obj):
+        """Try a short run of an experiment (``short_run`` of ``tvbo_ui.apart``). Where the server cannot run it, the check is skipped and the reviewer runs it."""
         if kind != 'experiment':
             return {'id': 'runnable', 'label': 'Runnable smoke-test', 'ok': True, 'skipped': True,
                     'detail': 'Not applicable to a %s.' % (kind or 'element')}
-        obj, errors = self._validate_against_schema()
-        if errors and errors not in ('unavailable', 'not_found'):
+        if obj is None:
             return {'id': 'runnable', 'label': 'Runnable smoke-test', 'ok': False,
                     'detail': 'Cannot run: the experiment does not validate.'}
-        if obj is None:
-            return {'id': 'runnable', 'label': 'Runnable smoke-test', 'ok': True, 'skipped': True,
-                    'detail': 'Could not materialise the experiment; skipped.'}
         try:
-            ran, detail = self._try_short_run(obj)
-        except (ImportError, ModuleNotFoundError) as exc:
+            failure = apart.call('short_run', spec=to_dict(obj))
+        except ValueError as refusal:
             return {'id': 'runnable', 'label': 'Runnable smoke-test', 'ok': True, 'skipped': True,
-                    'detail': 'No simulation runtime on this node (%s); run manually.' % exc}
-        except Exception as exc:  # noqa: BLE001 - a real failure to build/run
+                    'detail': 'The server did not run it (%s); run manually.' % refusal}
+        if failure:
             return {'id': 'runnable', 'label': 'Runnable smoke-test', 'ok': False,
-                    'detail': 'Failed to run: %s' % exc}
-        if ran:
-            return {'id': 'runnable', 'label': 'Runnable smoke-test', 'ok': True, 'detail': detail}
-        return {'id': 'runnable', 'label': 'Runnable smoke-test', 'ok': True, 'skipped': True,
-                'detail': detail}
+                    'detail': 'Failed to run: %s' % failure}
+        return {'id': 'runnable', 'label': 'Runnable smoke-test', 'ok': True,
+                'detail': 'Its model, network and integration ran for ten steps without error.'}
 
     # ---- validation internals ---------------------------------------------
-    def _validate_against_schema(self):
-        """Return ``(pydantic_obj, errors)`` for the target, reusing the
-        controller validators. ``errors`` is ``'unavailable'`` when no request
-        context is bound, ``'not_found'``/``list``/``None`` otherwise."""
-        self.ensure_one()
-        _model, cls, kind = self._target_meta()
-        try:
-            from ..controllers.building_blocks_api import (
-                validate_experiment, validate_instance)
-        except Exception:  # noqa: BLE001
-            return None, 'unavailable'
-        try:
-            if kind == 'experiment':
-                return validate_experiment(self.experiment_id.id)
-            return validate_instance(cls, self.target.id)
-        except Exception as exc:  # noqa: BLE001 - request-less context, etc.
-            _logger.debug('schema validation unavailable: %s', exc)
-            return None, 'unavailable'
-
     def _private_foreign_references(self):
         """The slots of an experiment that link a model another user saved and has not published; ``None`` for a model or a study, which are not checked. A slot is named and never the model in it, whose name is its owner's to show."""
         self.ensure_one()
@@ -552,28 +562,6 @@ class ModelShare(models.Model):
         experiment, shares = self.target, self.sudo()
         unpublished_of_another = [('publication_state', '!=', 'published'), ('owner_user_id', '!=', self.owner_user_id.id)]
         return {slot for slot in ('model', 'dynamics') if shares.search_count([('dynamics_id', 'in', experiment[slot].ids), *unpublished_of_another])}
-
-    def _try_short_run(self, obj):
-        """Attempt a minimal simulation; return ``(ran: bool, detail: str)``.
-
-        Kept deliberately defensive: the tvbo runtime API and its heavy backends
-        may be absent on the web tier. Any missing runtime raises ImportError,
-        which the caller turns into a *skipped* result.
-        """
-        run = getattr(obj, 'run', None)
-        if not callable(run):
-            return False, 'This tvbo build exposes no run() entrypoint; skipped.'
-        if not refuses_code_in_records():
-            return False, 'The installed tvbo would run text of the experiment as code; run manually.'
-        named = own_code(obj.model_dump(exclude_none=True))
-        if named:
-            return False, 'The experiment holds code or names a file of its own (%s), which the server does not run; run manually.' % named
-        # A tiny run: short simulation length where the API allows it.
-        try:
-            result = run(simulation_length=1.0)
-        except TypeError:
-            result = run()
-        return True, 'Executed a short simulation without error (%s).' % type(result).__name__
 
     def _format_schema_errors(self, errors, limit=4):
         if not isinstance(errors, list):
@@ -650,12 +638,6 @@ class ModelShare(models.Model):
         self._log('withdraw')
         return {'success': True, 'state': 'draft'}
 
-    def content_changed(self):
-        """The owner edited the element in place: what was reviewed or awaits review is no longer what is stored, so it goes back to draft. An element sent back with a note keeps its state and the note."""
-        for share in self:
-            if share.publication_state in ('in_review', 'published'):
-                share.withdraw()
-
     def action_approve(self, note=None):
         """Reviewer action: approve and publish. The decision is written as the platform, which is the only way a state changes (:meth:`write`)."""
         self._ensure_reviewer()
@@ -721,7 +703,7 @@ class ModelShare(models.Model):
         """Open the element's page on the website, where a reviewer reads what was submitted."""
         self.ensure_one()
         self.check_access('read')
-        return {'type': 'ir.actions.act_url', 'url': f"/tvbo/kg/{self._target_field().removesuffix('_id')}/{self.target.id}", 'target': 'new'}
+        return {'type': 'ir.actions.act_url', 'url': self.page_url(), 'target': 'new'}
 
     # ------------------------------------------------------------------ #
     # Notifications / audit
@@ -870,6 +852,12 @@ class SavedElement(models.AbstractModel):
     _name = 'tvbo.saved_element'
     _description = 'A record a user can save as their own'
 
+    def _take_over(self, record):
+        """Hold what *record*, of the same model, holds, and nothing else. A number *record* was not given stays not given, which Odoo would write as 0."""
+        fields = {name: field for name, field in self._fields.items() if field.store and not field.compute and name not in models.MAGIC_COLUMNS}
+        self.write({name: field.convert_to_write(record[name], record) for name, field in fields.items()})
+        store_as_given(self, dict.fromkeys(unset_fields(record)))
+
     def unlink(self):
         """Delete these elements with the records made for them (``ModelShare.hold``), all of it or nothing: a part left behind would have lost its sharing entry."""
         parts = self.env['tvbo.model_share'].sudo().search([(_share_field(self._name), 'in', self.ids)]).part_ids.records()
@@ -895,7 +883,7 @@ class Dynamics(models.Model):
     _inherit = ['tvbo.dynamics', 'tvbo.saved_element']
 
     def _saved_model_children(self):
-        """The child records a save from the builder replaces, parents before nested: it creates every one afresh, so they belong to this model alone and are safe to drop. It does not write the coupling inputs, so they are not among them."""
+        """The child records an owner makes for a model, parents before nested. The coupling inputs are not among them, since a model may link them from the library."""
         self.ensure_one()
         children = [self.parameters, self.derived_parameters, self.state_variables, self.derived_variables, self.functions]
         domains = self.parameters.mapped('domain') | self.state_variables.mapped('domain')

@@ -42,9 +42,7 @@ Open a request. The form shows:
 
 ### Approve
 
-Click **Approve &amp; Publish**. The element becomes **Published** immediately: it
-appears in the community gallery and the Knowledge Graph, is loadable by id through
-the API, and the owner is notified. You are recorded as the deciding reviewer.
+Click **Approve &amp; Publish**. The element becomes **Published** immediately: it appears in the Knowledge Graph, is loadable by id through the API, and the owner is notified. You are recorded as the deciding reviewer.
 
 ### Request changes
 
@@ -52,7 +50,7 @@ Put actionable feedback in **Reviewer note** (required), then click **Request ch
 
 ### Withdraw a published element
 
-A published element that should no longer be public (an error found later, a request by its author) is sent back the same way: open it from the queue (filter **Published**), put the reason in **Reviewer note** and click **Withdraw from publication**. It leaves the gallery, the Knowledge Graph and the API at once (the drawing on the front page within five minutes) and returns to its owner as **Changes requested**. This also works for an element whose owner's account was deleted; nobody but an administrator sees it afterwards.
+A published element that should no longer be public (an error found later, a request by its author) is sent back the same way: open it from the queue (filter **Published**), put the reason in **Reviewer note** and click **Withdraw from publication**. It leaves the Knowledge Graph and the API at once (the drawing on the front page within five minutes) and returns to its owner as **Changes requested**. This also works for an element whose owner's account was deleted; nobody but an administrator sees it afterwards.
 
 The note is asked for anew at every decision. After sending an element back you are returned to the queue.
 

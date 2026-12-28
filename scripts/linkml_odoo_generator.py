@@ -92,8 +92,7 @@ class OdooGenerator(OOCodeGenerator):
     # ---- naming helpers --------------------------------------------------
     @staticmethod
     def _snake(name: str) -> str:
-        """CamelCase -> snake_case. Matches building_blocks_api._camel_to_snake
-        so generated _name values line up with _class_to_odoo_model()."""
+        """CamelCase -> snake_case, as ``models.ingest._camel_to_snake`` does for the names it looks up."""
         s1 = re.sub(r"(.)([A-Z][a-z]+)", r"\1_\2", name)
         return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", s1).lower()
 

@@ -91,8 +91,7 @@ print(r.json())   # {'success': True, 'id': 124, 'visibility': 'private'}
 
 Pushing again with the same name **replaces** your existing record in place rather
 than creating a duplicate. The saved experiment then appears under
-[**My Models**]({{base_url}}/my/models) and, if shared, in the
-[community gallery]({{base_url}}/tvbo/models/shared). Models push the same way at
+[**Models and experiments**]({{base_url}}/my/models) and, once published, in the [Knowledge Graph]({{base_url}}/tvbo/kg). Models push the same way at
 `POST /api/tvbo/v1/models`.
 
 ## Endpoints at a glance

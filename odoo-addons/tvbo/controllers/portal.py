@@ -1,15 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Portal pages: the dashboard everyone lands on after login, and the user-saved models.
+"""Portal pages: the dashboard everyone lands on after login, and the elements users save.
 
 - ``/my``                   the dashboard, built from widgets each user arranges
-- ``/my/models``            owner's own saved models
-- ``/tvbo/models/shared``   community gallery of models other users have shared
-- visibility / delete       owner-only mutations on a saved model
+- ``/my/models``            the models and experiments the user saved
+- ``/my/shared``            what other users shared with them
+- submit, share, delete     what only the owner of a saved element does with it
 
-Ownership and private/shared state live in the platform-only ``tvbo.model_share``
-table (see models/model_sharing.py); the schema entity ``tvbo.dynamics`` carries
-none of it. Reads use ``sudo()`` to reach the shared/ground-truth records, but
-every query is scoped by owner/visibility and mutations verify ownership first.
+Ownership and state live in the platform-only ``tvbo.model_share`` table (see models/model_sharing.py), whose rows these pages list; the schema records carry none of it. Reads use ``sudo()``, every query is scoped by owner or collaborator, and each action verifies ownership first.
 """
 from datetime import timedelta
 
@@ -53,66 +50,34 @@ class TVBOPortal(http.Controller):
     # ------------------------------------------------------------------ #
     # Pages
     # ------------------------------------------------------------------ #
+    def _elements_page(self, template, domain):
+        """The page *template* with the sharing entries that match *domain*, last changed first; the login page for a visitor."""
+        if request.env.user._is_public():
+            return request.redirect(f'/web/login?redirect={request.httprequest.path}')
+        return request.render(template, {'shares': self._shares().search(domain, order='write_date desc')})
+
     @http.route('/my/models', type='http', auth='public', website=True)
     def my_models(self, **kw):
-        """Portal dashboard: the logged-in user's own saved models."""
-        if request.env.user._is_public():
-            return request.redirect('/web/login?redirect=/my/models')
-        shares = self._shares().search(
-            [('owner_user_id', '=', request.env.user.id), ('dynamics_id', '!=', False)],
-            order='write_date desc')
-        return request.render('tvbo.portal_my_models', {
-            'shares': shares,
-            'page_name': 'my_models',
-        })
-
-    @http.route('/tvbo/models/shared', type='http', auth='public', website=True)
-    def shared_models(self, **kw):
-        """Community gallery: models that have been *published* (own ones badged)."""
-        if request.env.user._is_public():
-            return request.redirect('/web/login?redirect=/tvbo/models/shared')
-        shares = self._shares().search(
-            [('publication_state', '=', 'published'), ('dynamics_id', '!=', False)],
-            order='published_date desc, write_date desc')
-        return request.render('tvbo.portal_shared_models', {
-            'shares': shares,
-            'current_uid': request.env.user.id,
-            'page_name': 'shared_models',
-        })
+        """The models and experiments the user saved."""
+        return self._elements_page('tvbo.portal_my_models', [('owner_user_id', '=', request.env.user.id)])
 
     @http.route('/my/shared', type='http', auth='public', website=True)
     def shared_with_me(self, **kw):
-        """Elements other users have peer-to-peer shared directly with me."""
-        if request.env.user._is_public():
-            return request.redirect('/web/login?redirect=/my/shared')
-        shares = self._shares().search(
-            [('shared_user_ids', 'in', request.env.user.id),
-             ('dynamics_id', '!=', False)],
-            order='write_date desc')
-        return request.render('tvbo.portal_shared_with_me', {
-            'shares': shares,
-            'page_name': 'shared_with_me',
-        })
+        """What other users shared with this user directly."""
+        return self._elements_page('tvbo.portal_shared_with_me', [('shared_user_ids', 'in', request.env.user.id)])
 
     # ------------------------------------------------------------------ #
-    # Owner-only mutations (model_id is the tvbo.dynamics id)
+    # What only the owner does with a saved element
     # ------------------------------------------------------------------ #
-    def _owned_share(self, model_id):
-        """Return the share row only if it exists and the caller owns it."""
-        share = self._shares().search([('dynamics_id', '=', model_id)], limit=1)
-        if not share or share.owner_user_id.id != request.env.user.id:
-            return None
-        return share
+    def _owned_share(self, share_id):
+        """The sharing entry *share_id* if the caller owns it, else None."""
+        return self._shares().search([('id', '=', share_id), ('owner_user_id', '=', request.env.user.id)]) or None
 
-    @http.route('/my/models/<int:model_id>/submit', type='jsonrpc',
+    @http.route('/my/models/<int:share_id>/submit', type='jsonrpc',
                 auth='user', csrf=False)
-    def submit_for_review(self, model_id, **kw):
-        """Publish request: run automated validation, then queue for peer review.
-
-        Returns the validation report so the UI can show actionable issues if it
-        did not pass. This does NOT make the model public — a reviewer does.
-        """
-        share = self._owned_share(model_id)
+    def submit_for_review(self, share_id, **kw):
+        """Validate the element and queue it for review, which a reviewer decides. Answers with the validation report, so that the page can show what did not pass."""
+        share = self._owned_share(share_id)
         if share is None:
             return {'success': False, 'error': 'not found or not owner'}
         result = share.submit_for_review()
@@ -123,37 +88,37 @@ class TVBOPortal(http.Controller):
             'report': result.get('report'),
         }
 
-    @http.route('/my/models/<int:model_id>/withdraw', type='jsonrpc',
+    @http.route('/my/models/<int:share_id>/withdraw', type='jsonrpc',
                 auth='user', csrf=False)
-    def withdraw(self, model_id, **kw):
-        """Pull a submission or a published model back to a private draft (owner)."""
-        share = self._owned_share(model_id)
+    def withdraw(self, share_id, **kw):
+        """Pull a submission or a published element back to a private draft (owner)."""
+        share = self._owned_share(share_id)
         if share is None:
             return {'success': False, 'error': 'not found or not owner'}
         share.withdraw()
         return {'success': True, 'state': share.publication_state}
 
-    @http.route('/my/models/<int:model_id>/share', type='jsonrpc',
+    @http.route('/my/models/<int:share_id>/share', type='jsonrpc',
                 auth='user', csrf=False)
-    def share_with(self, model_id, login=None, **kw):
-        """Peer-to-peer share this model with one person by login/email (owner)."""
-        share = self._owned_share(model_id)
+    def share_with(self, share_id, login=None, **kw):
+        """Peer-to-peer share this element with one person by login/email (owner)."""
+        share = self._owned_share(share_id)
         if share is None:
             return {'success': False, 'error': 'not found or not owner'}
         target = share._resolve_user(login)
         if not target:
             return {'success': False, 'error': 'no user with that login or email'}
         if target.id == request.env.user.id:
-            return {'success': False, 'error': 'you already own this model'}
+            return {'success': False, 'error': 'this is already yours'}
         share.share_with_users(target)
         return {'success': True, 'user': target.name,
                 'count': share.shared_user_count}
 
-    @http.route('/my/models/<int:model_id>/unshare', type='jsonrpc',
+    @http.route('/my/models/<int:share_id>/unshare', type='jsonrpc',
                 auth='user', csrf=False)
-    def unshare(self, model_id, user_id=None, **kw):
+    def unshare(self, share_id, user_id=None, **kw):
         """Revoke a collaborator's peer-to-peer access (owner)."""
-        share = self._owned_share(model_id)
+        share = self._owned_share(share_id)
         if share is None:
             return {'success': False, 'error': 'not found or not owner'}
         user = request.env['res.users'].sudo().browse(int(user_id)) if user_id else None
@@ -162,11 +127,11 @@ class TVBOPortal(http.Controller):
         share.unshare_user(user)
         return {'success': True, 'count': share.shared_user_count}
 
-    @http.route('/my/models/<int:model_id>/delete', type='jsonrpc',
+    @http.route('/my/models/<int:share_id>/delete', type='jsonrpc',
                 auth='user', csrf=False)
-    def delete_model(self, model_id, **kw):
-        """Delete one of the caller's own saved models (owner only)."""
-        share = self._owned_share(model_id)
+    def delete(self, share_id, **kw):
+        """Delete one of the caller's own saved elements."""
+        share = self._owned_share(share_id)
         if share is None:
             return {'success': False, 'error': 'not found or not owner'}
         share.delete_elements()
@@ -185,7 +150,6 @@ class TVBOPortal(http.Controller):
         return request.render('tvbo.portal_api_keys', {
             'keys': keys,
             'base_url': request.env['ir.config_parameter'].sudo().get_param('web.base.url', '').rstrip('/'),
-            'page_name': 'api_keys',
         })
 
     @http.route('/my/api-keys/create', type='jsonrpc', auth='user', csrf=False)

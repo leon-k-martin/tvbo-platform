@@ -10,7 +10,7 @@
     <!-- TVBO Main Stylesheet - Injected into all pages -->
     <template id="tvbo_main_css" inherit_id="website.layout" name="TVBO Main CSS">
         <xpath expr="//head" position="inside">
-            <link rel="stylesheet" href="/tvbo/z/src/css/main.css?v=8" />
+            <link rel="stylesheet" href="/tvbo/z/src/css/main.css?v=10" />
         </xpath>
     </template>
 
@@ -38,25 +38,11 @@
         </xpath>
     </template>
 
-    <!-- Render LaTeX in survey questions/answers. Survey question titles and
-         answer values are plain-text fields, so authors write inline math as
-         $...$ / \(...\); MathJax (v3 tex-svg) typesets it on load. It also
-         re-typesets on AJAX page navigation (the survey moves between pages
-         without a full reload). -->
+    <!-- LaTeX in survey questions and answers, which are plain text: MathJax typesets it on load and again when the survey moves to its next page without a reload. -->
     <template id="tvbo_survey_mathjax" inherit_id="survey.survey_page_fill"
               name="TVBO: render LaTeX math in surveys">
         <xpath expr="//div[hasclass('o_survey_form')]" position="inside">
-            <script>
-                window.MathJax = window.MathJax || {
-                    tex: {
-                        inlineMath: [['$', '$'], ['\\(', '\\)']],
-                        displayMath: [['$$', '$$'], ['\\[', '\\]']],
-                        processEscapes: true
-                    },
-                    svg: { fontCache: 'global' },
-                    options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
-                };
-            </script>
+            <script src="/tvbo/z/src/js/math.js?v=1"/>
             <script id="MathJax-script" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
             <script>
                 // Survey navigates between pages via AJAX (no full reload), so
@@ -159,7 +145,7 @@
             <footer t-if="not no_footer" class="tvbo-footer">
                 <div class="container">
                     <nav class="tvbo-footer-links" aria-label="Footer">
-                        <a href="/docs">Platform guide</a>
+                        <a href="/docs">Documentation</a>
                         <a href="https://virtual-twin.github.io/tvbo/">Python package</a>
                         <a href="https://github.com/virtual-twin/tvbo">GitHub</a>
                         <a href="/forum">Forum</a>
@@ -386,8 +372,8 @@
                 <t t-call="website.layout">
                     <div id="wrap">
                         <!-- Include custom styles -->
-                        <link rel="stylesheet" href="/tvbo/z/src/css/kg_browser.css?v=11" />
-                        <link rel="stylesheet" href="/tvbo/z/src/css/kg_components.css?v=5" />
+                        <link rel="stylesheet" href="/tvbo/z/src/css/kg_browser.css?v=13" />
+                        <link rel="stylesheet" href="/tvbo/z/src/css/kg_components.css?v=7" />
                         <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" integrity="sha512-DTOQO9RWCH3ppGqcWaEA1BIZOC6xxalwEsw9c2QQeAIftl+Vegovlnee1c9QX4TctnWMn13TZye+giMm8e2LwA==" crossorigin="anonymous" referrerpolicy="no-referrer" />
 
                         <!-- Browser Container -->
@@ -404,90 +390,44 @@
                                     </form>
                                 </div>
                             </div>
-                            <div class="container-fluid">
-                                <div class="main-content">
-                                    <div class="sidebar" id="facetsSidebar" role="group" aria-label="Filters">
-                                        <!-- Facets will be generated here -->
-                                    </div>
-                                    <div class="results-area">
-                                        <div class="results-header">
-                                            <div class="results-count" id="resultsCount" role="status">Loading...</div>
-                                            <div class="results-tools" style="display:flex; align-items:center; gap:12px;">
-                                                <span class="performance-info" id="performanceInfo" hidden="hidden"></span>
-                                                <div class="view-toggle">
-                                                    <button class="view-btn active" id="listViewBtn" title="List" aria-label="Show as a list">
-                                                        <svg class="mi-svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
-                                                    </button>
-                                                    <button class="view-btn" id="graphViewBtn" title="Graph" aria-label="Show as a graph">
-                                                        <svg class="mi-svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
-                                                    </button>
-                                                </div>
-                                                <label for="sortSelect" style="color:#4a5568; font-size:0.95rem;">Sort</label>
-                                                <select id="sortSelect" class="sort-select">
-                                                    <option value="relevance">Relevance</option>
-                                                    <option value="az">A → Z</option>
-                                                    <option value="za">Z → A</option>
-                                                </select>
-                                                <button class="clear-filters" id="clearFilters">Clear filters</button>
-                                            </div>
-                                        </div>
-                                        <div class="results-grid" id="resultsGrid"></div>
-                                        <div class="graph-container hidden" id="graphContainer">
-                                            <svg id="graphSvg"></svg>
-                                            <div class="graph-controls">
-                                                <button class="graph-control-btn" id="graphZoomIn" title="Zoom In" aria-label="Zoom in">
-                                                    <svg class="mi-svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                                                </button>
-                                                <button class="graph-control-btn" id="graphZoomOut" title="Zoom Out" aria-label="Zoom out">
-                                                    <svg class="mi-svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                                                </button>
-                                                <button class="graph-control-btn" id="graphReset" title="Reset View" aria-label="Reset view">
-                                                    <svg class="mi-svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/></svg>
-                                                </button>
-                                            </div>
-                                            <div class="graph-legend" id="graphLegend"></div>
-                                        </div>
-                                    </div>
+                            <tvbo-explorer nosearch="nosearch" readonly="readonly">
+                                <div slot="tools" class="view-toggle" role="group" aria-label="View">
+                                    <button type="button" class="view-btn" value="list" title="List" aria-label="Show as a list">
+                                        <svg class="mi-svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+                                    </button>
+                                    <button type="button" class="view-btn" value="graph" title="Graph" aria-label="Show as a graph">
+                                        <svg class="mi-svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+                                    </button>
                                 </div>
-                            </div>
+                                <div slot="view" class="graph-container" id="graphContainer">
+                                        <svg id="graphSvg"></svg>
+                                        <div class="graph-controls">
+                                            <button class="graph-control-btn" id="graphZoomIn" title="Zoom In" aria-label="Zoom in">
+                                                <svg class="mi-svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                                            </button>
+                                            <button class="graph-control-btn" id="graphZoomOut" title="Zoom Out" aria-label="Zoom out">
+                                                <svg class="mi-svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                                            </button>
+                                            <button class="graph-control-btn" id="graphReset" title="Reset View" aria-label="Reset view">
+                                                <svg class="mi-svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/></svg>
+                                            </button>
+                                        </div>
+                                        <div class="graph-legend" id="graphLegend"></div>
+                                </div>
+                            </tvbo-explorer>
                         </div>
 
-                        <!-- Modal for item details -->
-                        <div id="detailsModal" class="modal hidden">
-                            <div class="modal-backdrop"></div>
-                            <div class="modal-dialog">
-                                <div class="modal-header">
-                                    <div class="modal-title" id="modalTitle">Details</div>
-                                    <div class="modal-actions">
-                                        <button class="modal-btn" id="modalDownload" title="Download metadata YAML">Download YAML</button>
-                                        <button class="modal-close" id="modalClose" aria-label="Close">×</button>
-                                    </div>
-                                </div>
-                                <div class="modal-content" id="modalContent"></div>
-                            </div>
-                        </div>
-
-                        <!-- MathJax for LaTeX rendering -->
-                        <script>
-                            window.MathJax = {
-                                tex: {
-                                    inlineMath: [['$', '$'], ['\\(', '\\)']],
-                                    displayMath: [['$$', '$$'], ['\\[', '\\]']],
-                                    processEscapes: true,
-                                    processEnvironments: true
-                                },
-                                svg: { fontCache: 'global', scale: 1 }
-                            };
-                        </script>
+                        <script src="/tvbo/z/src/js/math.js?v=1"/>
                         <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
                         <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
                         <script src="https://d3js.org/d3.v7.min.js"></script>
 
                         <!-- KG Browser JavaScript, versioned (?v=) so a browser never serves a stale cached build; bump on KG-JS changes. -->
-                        <script src="/tvbo/z/src/js/kg_types.js?v=4"></script>
-                        <script src="/tvbo/z/src/js/kg_components.js?v=7"></script>
-                        <script src="/tvbo/z/src/js/kg_graph.js?v=5"></script>
-                        <script src="/tvbo/z/src/js/kg_browser.js?v=12"></script>
+                        <script src="/tvbo/z/src/js/kg_types.js?v=7"></script>
+                        <script src="/tvbo/z/src/js/kg_components.js?v=11"></script>
+                        <script src="/tvbo/z/src/js/kg_graph.js?v=6"></script>
+                        <script type="module" t-attf-src="/tvbo/ui/static/explorer.js?v={{ui_version}}"></script>
+                        <script type="module" src="/tvbo/z/src/js/kg_browser.js?v=16"></script>
                     </div>
                 </t>
             </t>

@@ -20,6 +20,6 @@ New here? Choose **Create an account** on the home page, or **Don't have an acco
 
 ![The registration form](img/register.webp)
 
-After signing up you land on your dashboard at [`/my`]({{base_url}}/my). Its left menu leads to **My models**, **Shared with me**, **API keys**, **Your details** and **Password and security**; the account menu under your name, top right, leads to the website, your dashboard, your preferences, the documentation and **Log out**.
+After signing up you land on your dashboard at [`/my`]({{base_url}}/my). Its left menu leads to **Models and experiments**, **Shared with me**, **API keys**, **Your details** and **Password and security**; the account menu under your name, top right, leads to the website, your dashboard, your preferences, the documentation and **Log out**.
 
 Next, [save a model or experiment to your account](save-to-account.md).

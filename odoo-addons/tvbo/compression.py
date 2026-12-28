@@ -50,9 +50,7 @@ TEXTUAL = {
 class ByteLru:
     """LRU with a byte budget rather than an entry count.
 
-    Every HTTP worker keeps its own copy of whatever it has compressed, so this
-    has to be bounded by size, not by count: one entry here can be the 19.5 MB
-    mesh in the static tree or a 3 MB asset bundle.
+    Every HTTP worker keeps its own copy of whatever it has compressed, so this is bounded by size, not by count: one entry can be an asset bundle of 3 MB.
 
     Locked, because Odoo serves requests on threads and the running byte total is
     a read-modify-write: unsynchronised it drifts and the budget stops holding.

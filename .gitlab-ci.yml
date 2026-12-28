@@ -122,7 +122,7 @@ deploy-job:
 
         echo ""
         echo "===== Health check ====="
-        kubectl exec -n kube-system "$POD" -- curl -sS --max-time 600 -o /dev/null -w "internal HTTP %{http_code}\n" http://localhost:8069/tvbo/api/kg/schema || true
+        kubectl exec -n kube-system "$POD" -- curl -sS --max-time 600 -o /dev/null -w "internal HTTP %{http_code}\n" http://localhost:8069/tvbo/kg || true
 
         echo ""
         echo "===== KG completeness gate (/tvbo/api/kg/health) ====="
