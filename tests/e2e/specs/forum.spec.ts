@@ -233,25 +233,21 @@ test('the login-only /ask route stays out of the sitemap', async ({ page }) => {
 });
 
 test('the welcome banner can actually be dismissed', async ({ page }) => {
-  // Odoo 19 binds dismissal to .js_close_intro; Bootstrap's data-bs-dismiss does
-  // nothing here because the banner's wrapper is a <section>, not an .alert.
   await page.goto(`${BASE}/forum/${forum.slug}`, { waitUntil: 'load' });
   const intro = page.locator('.forum_intro');
   await expect(intro).toBeVisible();
-  // Retried because Odoo starts its interactions after load: a click that lands
-  // first is simply swallowed, and the longer the post list the likelier that is.
-  // onCloseIntroClick collapses the banner by adding .h-0, it does not remove it.
+  // Retried because a click before Odoo has started its scripts does nothing; closing collapses the banner and leaves it in the page.
   await expect(async () => {
     await page.locator('.js_close_intro').first().click();
-    await expect(intro).toHaveClass(/h-0/, { timeout: 1000 });
+    await expect(intro).toHaveCSS('height', '0px', { timeout: 1000 });
   }).toPass({ timeout: 15000 });
 });
 
-test('the post form offers both kinds, question first', async ({ page }) => {
+test('the post form offers its three kinds, question first', async ({ page }) => {
   await setKarma(5);
   expect(await signIn(page, FORUM_USER, FORUM_PASS)).toBeTruthy();
   await page.goto(`${BASE}/forum/${forum.slug}/ask`, { waitUntil: 'load' });
-  await expect(page.locator('input[name="topic_type"]')).toHaveCount(2);
+  await expect(page.locator('input[name="topic_type"]')).toHaveCount(3);
   await expect(page.locator('input[name="topic_type"][value="question"]')).toBeChecked();
 });
 
