@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """Generate ``odoo-addons/tvbo/models/schema_models.py`` from the TVBO LinkML schema.
 
-Thin wrapper around :class:`scripts.linkml_odoo_generator.OdooGenerator` (a
-LinkML ``OOCodeGenerator`` subclass). One flow, one source of truth:
+Thin wrapper around :class:`scripts.linkml_odoo_generator.OdooGenerator` (a LinkML ``OOCodeGenerator`` subclass). One flow, one source of truth:
 
     tvbo/schema/tvbo_datamodel.yaml  --(SchemaView/OdooGenerator)-->  schema_models.py
 
-Field names/types match ``tvbo.datamodel.pydantic`` because both come from the
-same induced LinkML slots — no divergence to bridge.
+Field names/types match ``tvbo.specify.datamodel.pydantic`` because both come from the same induced LinkML slots — no divergence to bridge.
 
 (The previous 1000+-line hand-rolled generator, which also emitted views/menus/
 access, is preserved at scripts/legacy/generate_odoo_models_legacy.py. Porting

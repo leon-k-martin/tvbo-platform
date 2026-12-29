@@ -42,9 +42,9 @@ def _extra_fields(exc):
 
 def main():
     try:
-        from tvbo.data import registry
-        from tvbo.datamodel import pydantic as datamodel
-        from tvbo.utils import yaml_loader
+        from tvbo.explore import database as registry
+        from tvbo.specify.datamodel import pydantic as datamodel
+        from tvbo.specify.sources import yaml_loader
     except ImportError as exc:  # pragma: no cover
         print("tvbo not importable:", exc)
         return 0

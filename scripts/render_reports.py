@@ -31,7 +31,7 @@ REPORTS_DIR = os.path.join(ADDON_DIR, "static", "src", "reports")
 
 # Resolve tvbo database location
 DEFAULT_DB = None
-_candidates = ["/tmp/tvbo/database"]
+_candidates = ["/tmp/tvbo/tvbo/explore/database"]
 for _c in _candidates:
     if os.path.isdir(_c):
         DEFAULT_DB = _c
@@ -42,7 +42,7 @@ if DEFAULT_DB is None:
         import tvbo
         DEFAULT_DB = str(tvbo.database_path)
     except (ImportError, AttributeError):
-        DEFAULT_DB = os.path.join(os.path.expanduser("~"), "tools", "tvbo", "tvbo", "database")
+        DEFAULT_DB = os.path.join(os.path.expanduser("~"), "tools", "tvbo", "tvbo", "explore", "database")
 
 
 def _canon(s: str) -> str:
@@ -59,7 +59,7 @@ def _ensure_dir(path: str):
 
 
 def render_model_reports(db_root: str, force: bool = False, name_filter: str | None = None):
-    """Generate markdown reports for all models using Dynamics.generate_report()."""
+    """Generate markdown reports for all models using Dynamics.report()."""
     from tvbo import Dynamics
 
     model_dir = os.path.join(db_root, "models")
@@ -89,7 +89,7 @@ def render_model_reports(db_root: str, force: bool = False, name_filter: str | N
 
         try:
             model = Dynamics.from_file(path)
-            report_md = model.generate_report()
+            report_md = model.report()
             if report_md:
                 with open(out_path, "w", encoding="utf-8") as f:
                     f.write(str(report_md))

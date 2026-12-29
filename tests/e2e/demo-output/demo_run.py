@@ -1,4 +1,4 @@
-from tvbo.classes.experiment import SimulationExperiment
+from tvbo import SimulationExperiment
 
 # Load the experiment you downloaded (experiment.yaml + connectome.h5)
 exp = SimulationExperiment.from_file("experiment.yaml")

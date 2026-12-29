@@ -115,7 +115,7 @@ push always lands as a private draft; asking to publish *requests review* rather
 than flipping it live:
 
 ```python
-from tvbo.platform import TVBOPlatform
+from tvbo.explore.platform import TVBOPlatform
 
 tvbo = TVBOPlatform(base_url="https://tvbo.charite.de", api_key="tvbo_…")
 

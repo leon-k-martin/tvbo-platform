@@ -1,6 +1,6 @@
 """Validate TVBO records as the platform stores and receives them against tvbo's generated Pydantic models.
 
-tvbo's models read its YAML dialect themselves (keyed collections, aliases, the file envelope). What this module adds is the shape Odoo gives a record: a scalar list stored as one newline-separated text, a many2many or many2one returned as whole objects where the schema holds an identifier, and platform-only fields such as ``visibility`` or ``owner`` beside the schema's slots. :func:`validate` folds that shape back and, with ``drop_unknown``, drops what the schema does not declare; anything else still rejects unknown keys. Curated files and YAML output go through tvbo directly (``tvbo.utils.yaml_loader.load``, ``tvbo.utils.to_yaml``).
+tvbo's models read its YAML dialect themselves (keyed collections, aliases, the file envelope). What this module adds is the shape Odoo gives a record: a scalar list stored as one newline-separated text, a many2many or many2one returned as whole objects where the schema holds an identifier, and platform-only fields such as ``visibility`` or ``owner`` beside the schema's slots. :func:`validate` folds that shape back and, with ``drop_unknown``, drops what the schema does not declare; anything else still rejects unknown keys. Curated files and YAML output go through tvbo directly (``tvbo.specify.sources.yaml_loader.load``, ``tvbo.specify.records.to_yaml``).
 """
 
 from __future__ import annotations
@@ -11,9 +11,9 @@ from typing import Any, Union, get_args, get_origin
 
 import yaml
 from pydantic import BaseModel
-from tvbo.datamodel import dialect
-from tvbo.datamodel import pydantic as datamodel
-from tvbo.utils import yaml_loader
+from tvbo.specify.datamodel import dialect
+from tvbo.specify.datamodel import pydantic as datamodel
+from tvbo.specify.sources import yaml_loader
 
 
 def model(name: str) -> type[BaseModel]:

@@ -170,7 +170,7 @@ class TestSeedIdempotency(TransactionCase):
         self.assertEqual((saved.year, saved.type), (1990, 'article'))
 
     def test_reseed_refills_the_zeros_an_older_seed_lost(self):
-        from tvbo.data import registry
+        from tvbo.explore import database as registry
         name, zero = next((name, item['name']) for name, path in ingest._entries(registry, 'Dynamics') for item in ingest._items(ingest._ground_truth(str(path), 'Dynamics').get('parameters')) if item.get('value') == 0)
         parameter = self.env.ref(f"{ingest._INGEST_MODULE}.{_xmlid('Dynamics', name)}").parameters.filtered(lambda parameter: parameter.name == zero)
         ingest.store_as_given(parameter, {'value': None})

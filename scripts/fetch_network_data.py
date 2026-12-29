@@ -13,7 +13,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util import Retry
 
-SOURCE = f"https://raw.githubusercontent.com/virtual-twin/tvbo/v{version('tvbo')}/tvbo/database/networks/"
+SOURCE = f"https://raw.githubusercontent.com/virtual-twin/tvbo/v{version('tvbo')}/tvbo/explore/database/networks/"
 
 
 def fetch(file: Path) -> None:
@@ -26,7 +26,7 @@ def fetch(file: Path) -> None:
 
 
 if __name__ == "__main__":
-    networks = Path(find_spec("tvbo").submodule_search_locations[0]) / "database" / "networks"
+    networks = Path(find_spec("tvbo.explore.database").submodule_search_locations[0]) / "networks"
     named = {networks / name for record in networks.glob("*.yaml") for name in re.findall(r"^data_file:\s*['\"]?([\w.-]+\.h5)", record.read_text(encoding="utf-8"), re.MULTILINE)}
     missing = [file for file in named if not file.exists()]
     with ThreadPoolExecutor(4) as pool:

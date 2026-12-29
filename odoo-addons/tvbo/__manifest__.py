@@ -9,7 +9,7 @@
     'website': 'https://github.com/virtual-twin/tvbo',
     'license': 'LGPL-3',
     'depends': ['base', 'website', 'survey', 'mass_mailing', 'website_forum', 'tvbo_platform_docs'],
-    # Building blocks and enum lookups are seeded from tvbo/database/*.yaml by post_init_hook (models/ingest.py); only security, config, surveys and views are data files.
+    # Building blocks and enum lookups are seeded from tvbo/explore/database/*.yaml by post_init_hook (models/ingest.py); only security, config, surveys and views are data files.
     'data': [
         'security/platform_security.xml',
         'security/ir.model.access.csv',

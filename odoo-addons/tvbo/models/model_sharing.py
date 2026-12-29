@@ -37,7 +37,7 @@ from markupsafe import Markup
 from odoo import SUPERUSER_ID, _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
-from tvbo.utils import to_dict
+from tvbo.specify.records import to_dict
 from tvbo_ui import apart
 
 from .ingest import MADE, SCHEMA_MODELS, _camel_to_snake, _create_record, markers, store_as_given, unset_fields

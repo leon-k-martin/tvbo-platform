@@ -117,7 +117,7 @@ class TVBOApi(http.Controller):
         return self._serialized('tvbo.simulation_experiment', experiment_id, format, f'experiment_{experiment_id}')
 
     def _serialized(self, model_name, rec_id, fmt, filename):
-        from tvbo.utils import to_yaml
+        from tvbo.specify.records import to_yaml
         record = visible_record(model_name, rec_id)
         if not record:
             return self._resp({'error': 'not_found'}, status=404)

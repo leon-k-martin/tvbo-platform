@@ -27,7 +27,7 @@ network:
         a: {value: 0.025}
   transforms:
     - name: weight
-      callable: {module: tvbo.classes.network, name: normalized_graph_laplacian}
+      callable: {module: tvbo.specify.elaboration.weight_transforms, name: normalized_graph_laplacian}
 
 integration:
   method: Heun

@@ -4,9 +4,9 @@
 Run as the module's ``post_init_hook``. There is a single path from the canonical
 data to the platform database:
 
-    tvbo/database/<category>/*.yaml
-        -> tvbo.data.registry (enumerate/resolve)
-        -> tvbo.utils.yaml_loader (validate against tvbo's Pydantic models)
+    tvbo/explore/database/<category>/*.yaml
+        -> tvbo.explore.database (enumerate/resolve)
+        -> tvbo.specify.sources.yaml_loader (validate against tvbo's Pydantic models)
         -> recursive Odoo create()
 
 Because the Odoo models are generated from the same LinkML schema (alias-aware), the validated pydantic field names line up 1:1 with the Odoo fields — the only remapping needed is the generator's ``RENAMED_SLOTS`` for slots named after Odoo's record API (e.g. id->record_id, env->record_env). Enums are seeded from the generated pydantic Enum classes so the values stored in lookup models are exactly the values the data uses.
@@ -58,7 +58,7 @@ def _entries(registry, category):
 @functools.cache
 def record_iris():
     """Each ingested record's external-id name mapped to its TVB-O IRI path (``models/JansenRit``), the page ``https://w3id.org/tvbo/<path>`` resolves to, built once per process from tvbo's own ``registry.record_iri``; the ground truth does not change while the server runs."""
-    from tvbo.data import registry
+    from tvbo.explore import database as registry
     return {_xmlid(category, key): registry.record_iri(registry.database_dir(category).name, path).removeprefix("tvbo:")
             for _, category in _INGEST for key, path in _entries(registry, category)}
 
@@ -337,8 +337,8 @@ def _seed_enums(env, datamodel):
 
 def _ground_truth(path, pyd_cls_name):
     """The ground-truth file at *path* as a plain dict, loaded strictly by tvbo itself: schema and data ship in the same tvbo release, so a field the schema lacks is a tvbo bug, which fails that record into the audit log (and ``scripts/schema_drift.py`` names it)."""
-    from tvbo.datamodel import pydantic as datamodel
-    from tvbo.utils import yaml_loader
+    from tvbo.specify.datamodel import pydantic as datamodel
+    from tvbo.specify.sources import yaml_loader
     return yaml_loader.load(path, getattr(datamodel, pyd_cls_name)).model_dump(mode="python", by_alias=True, exclude_none=True)
 
 
@@ -431,8 +431,8 @@ def _close_backend(env):
 
 def seed_database(env):
     """Post-install entry point: seed enums + building blocks from ground truth."""
-    from tvbo.data import registry
-    from tvbo.datamodel import pydantic as datamodel
+    from tvbo.explore import database as registry
+    from tvbo.specify.datamodel import pydantic as datamodel
 
     _close_backend(env)
     env["tvbo.model_share"].repair()
@@ -520,7 +520,7 @@ def kg_completeness(env):
     the ontology), KG_DEGRADED if any category is below its ground-truth count,
     else KG_OK. Never raises: returns KG_UNKNOWN if the ground truth is missing."""
     try:
-        from tvbo.data import registry
+        from tvbo.explore import database as registry
     except ImportError as exc:  # pragma: no cover
         return {"verdict": "KG_UNKNOWN", "categories": {}, "shortfalls": ["tvbo unavailable: %s" % exc]}
     IMD = env["ir.model.data"].sudo()
@@ -551,8 +551,8 @@ def registry_coverage():
 
     The software outage's second act was a category present in the ground-truth registry (``software/``) that ``_INGEST`` simply forgot to list, so 64 records never reached the KG. This catches that class of bug as a pure config check (no DB needed): every directory the registry exposes for enumeration must be ingested by some ``_INGEST`` entry. Alias categories that resolve to an already-ingested dir (``SimulationStudy``->studies, ``Palette``->themes) count as covered. Returns ``[]`` when fully covered."""
     try:
-        from tvbo.data import registry
-        cats = dict(registry._CATEGORIES)
+        from tvbo.explore import database as registry
+        cats = dict(registry.CATEGORIES)
     except Exception:  # noqa: BLE001
         return []
     ingested_dirs = {cats[c] for _, c in _INGEST if c in cats}

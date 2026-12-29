@@ -6,7 +6,6 @@
 
 import collections
 import functools
-import importlib.resources
 import re
 from typing import NamedTuple
 from urllib.parse import quote, urldefrag, urlencode, urlsplit
@@ -52,9 +51,9 @@ REFERENCES_SHOWN = 25
 @functools.cache
 def ontology_graph():
     """Return the ontology shipped in the installed ``tvbo`` package, parsed once per process."""
-    source = importlib.resources.files("tvbo").joinpath("data", "ontology", "tvbo.owl")
-    with importlib.resources.as_file(source) as path:
-        return Graph().parse(path, format="xml")
+    from tvbo.explore.ontology import ONTO_DIR
+
+    return Graph().parse(ONTO_DIR / "tvbo.owl", format="xml")
 
 
 def requested_format(term, accept):
