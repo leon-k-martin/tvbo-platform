@@ -8,23 +8,20 @@
   var ctx = canvas.getContext('2d');
   var still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  var GROUPS = [
-    {name: 'Models', one: 'Model', color: '#63B3E8', kinds: ['dynamics']},
-    {name: 'Networks and atlases', one: 'Network or atlas', color: '#4FD1C5', kinds: ['network', 'atlas']},
-    {name: 'Studies', one: 'Study', color: '#F6C177', kinds: ['study']},
-    {name: 'Experiments', one: 'Experiment', color: '#F78C6C', kinds: ['experiment']},
-    {name: 'Simulation tools', one: 'Simulation tool', color: '#C3B4EA', kinds: ['software']},
-    {name: 'Other building blocks', one: 'Building block', color: '#9FB3C8', kinds: ['integrator', 'coupling', 'observation', 'continuation', 'graph_generator']},
-    {name: 'Ontology classes', one: 'Ontology class', color: '#4C6A80', kinds: ['ontology']}
-  ];
-  var COUNTS = [['dynamics', 'models'], ['network', 'networks'], ['study', 'studies'], ['experiment', 'experiments'], ['software', 'simulation tools'], ['ontology', 'ontology classes']];
+  var COUNTS = [['dynamics', 'models'], ['network', 'networks'], ['study', 'studies'], ['experiment', 'experiments'], ['software', 'simulation tools'], ['ontology', 'ontology terms']];
   var HL = '#63B3E8';
 
   var graph, nodes, base, hot, hotLinks, seeds, view, hover = -1, progress = still ? 1 : 0;
 
-  function groupOf(kind) {
-    for (var i = 0; i < GROUPS.length; i++) if (GROUPS[i].kinds.indexOf(kind) !== -1) return GROUPS[i];
-    return GROUPS[GROUPS.length - 1];
+  /** The colour of a kind as a canvas draws it, the *part* of 1 it lets through; the theme's own colour where that is left out. */
+  var rgb = {};
+  function colorOf(kind, part) {
+    if (!rgb[kind]) {
+      tip.style.color = KGTypes.get(kind).tint;
+      rgb[kind] = getComputedStyle(tip).color.match(/\d+/g).slice(0, 3).join(',');
+      tip.style.color = '';
+    }
+    return 'rgba(' + rgb[kind] + ',' + (part === undefined ? 1 : part) + ')';
   }
 
   function el(tag, html) {
@@ -46,8 +43,8 @@
       if (n[c[0]]) box.appendChild(el('span', '<b>' + n[c[0]].toLocaleString('en') + '</b>' + c[1]));
     });
     var legend = sec.querySelector('[data-cloud-legend]');
-    GROUPS.forEach(function (g) {
-      if (nodes.some(function (d) { return g.kinds.indexOf(d.kind) !== -1; })) legend.appendChild(el('li', '<i style="background:' + g.color + '"></i>' + g.name));
+    Object.keys(KGTypes.types).forEach(function (kind) {
+      if (n[kind]) legend.appendChild(el('li', '<i style="background:' + KGTypes.types[kind].tint + '"></i>' + KGTypes.types[kind].label));
     });
     if (seeds.length) legend.appendChild(el('li', '<i></i>The example above, with its links')).className = 'hl';
   }
@@ -96,7 +93,7 @@
     var strokes = {};
     graph.links.forEach(function (l) {
       var end = nodes[l[0]].kind === 'ontology' ? nodes[l[1]] : nodes[l[0]];
-      var color = groupOf(end.kind).color + (l[2] ? '26' : '44');
+      var color = colorOf(end.kind, l[2] ? 0.15 : 0.27);
       (strokes[color] = strokes[color] || []).push(l);
     });
     b.globalCompositeOperation = 'lighter';
@@ -111,18 +108,17 @@
       b.stroke();
     });
     nodes.forEach(function (d) {
-      var color = groupOf(d.kind).color;
       if (d.kind !== 'ontology') {
         var halo = b.createRadialGradient(d.px, d.py, 0, d.px, d.py, d.r * 3.4);
-        halo.addColorStop(0, color + '40');
-        halo.addColorStop(1, color + '00');
+        halo.addColorStop(0, colorOf(d.kind, 0.25));
+        halo.addColorStop(1, colorOf(d.kind, 0));
         b.fillStyle = halo;
         b.beginPath();
         b.arc(d.px, d.py, d.r * 3.4, 0, 2 * Math.PI);
         b.fill();
       }
       b.globalAlpha = d.kind === 'ontology' ? 0.75 : 0.95;
-      b.fillStyle = color;
+      b.fillStyle = colorOf(d.kind);
       b.beginPath();
       b.arc(d.px, d.py, d.r, 0, 2 * Math.PI);
       b.fill();
@@ -193,7 +189,7 @@
     Object.keys(hot).forEach(function (i) {
       if (seeds.indexOf(+i) !== -1) return;
       var d = nodes[i];
-      ctx.fillStyle = groupOf(d.kind).color;
+      ctx.fillStyle = colorOf(d.kind);
       ctx.strokeStyle = '#fff';
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -253,7 +249,7 @@
       tip.hidden = true;
     } else {
       var d = nodes[i];
-      tip.innerHTML = escape(d.label) + '<span>' + groupOf(d.kind).one + (d.links.length ? ', ' + d.links.length + (d.links.length === 1 ? ' link' : ' links') : '') + '</span>';
+      tip.innerHTML = escape(d.label) + '<span>' + KGTypes.get(d.kind).label + (d.links.length ? ', ' + d.links.length + (d.links.length === 1 ? ' link' : ' links') : '') + '</span>';
       tip.style.left = d.px + 'px';
       tip.style.top = d.py + 'px';
       tip.hidden = false;

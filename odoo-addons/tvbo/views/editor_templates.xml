@@ -8,8 +8,8 @@
                 <link rel="stylesheet" t-attf-href="/tvbo/ui/static/tvbo-ui.css?v={{version}}"/>
                 <link rel="stylesheet" href="/tvbo/z/src/css/editor.css?v=1"/>
                 <p id="editor-problem" class="alert alert-warning m-0" role="alert" hidden="hidden"></p>
-                <tvbo-workspace id="editor" t-att-keep="keep" t-att-login="login" t-attf-data-bundle="/tvbo/ui/static/index.js?v={{version}}"></tvbo-workspace>
-                <script type="module" src="/tvbo/z/src/js/editor.js?v=3"></script>
+                <tvbo-workspace id="editor" t-att-keep="keep" t-att-login="login" t-att-data-known="known" t-attf-data-bundle="/tvbo/ui/static/index.js?v={{version}}"></tvbo-workspace>
+                <script type="module" src="/tvbo/z/src/js/editor.js?v=4"></script>
             </div>
         </t>
     </template>

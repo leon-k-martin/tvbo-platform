@@ -13,7 +13,7 @@ class TVBOWebsite(http.Controller):
     @http.route('/', type='http', auth='public', website=True)
     def index(self, **kw):
         """TVBO Database homepage."""
-        return request.render('tvbo.tvbo_homepage_view', {})
+        return request.render('tvbo.tvbo_homepage_view', {'ui_version': bundle_version('tvbo-ui.css')})
 
     @http.route('/tvbo/about', type='http', auth='public', website=True)
     def about(self, **kw):

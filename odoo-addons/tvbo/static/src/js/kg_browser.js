@@ -8,7 +8,7 @@ const TYPING_MS = 150;
 function propertiesOf(item) {
     const properties = {};
     for (const [field, raw] of Object.entries(item)) {
-        if (KGComponents.Metadata.hidden.has(field) || field.startsWith('ontology_')) continue;
+        if (KGComponents.Metadata.hides(field)) continue;
         const values = [raw ?? []].flat().flatMap(value => (typeof value === 'string' ? KGTypes.lines(value) : value)).filter(value => typeof value === 'boolean' || (typeof value === 'number' ? value !== 0 : typeof value === 'string'));
         if (values.length) properties[field] = values;
     }
@@ -16,26 +16,32 @@ function propertiesOf(item) {
     return properties;
 }
 
-/** *item* as the explorer lists it, its card's content read from the item's KGTypes entry. */
-function refOf(item) {
-    const entry = KGTypes.get(item.type);
+/** *item* as the explorer lists it, with the *facts* and *links* of its card. */
+function refOf(item, { facts, links }) {
     const label = String(KGComponents.title(item));
-    const present = make => make(item);
     return {
         id: item.type === 'ontology' ? item.storid : item.id,
         label,
-        cls: entry.cls,
+        cls: KGTypes.get(item.type).cls,
         source: 'platform',
         item,
-        byline: entry.byline(item) || undefined,
+        byline: KGComponents.Card.byline(item) || undefined,
         image: item.thumbnail || undefined,
-        equation: (entry.equation && item.equation_latex) || undefined,
+        equation: item.equation_latex?.includes('\\begin') ? undefined : item.equation_latex, // a system of equations is too tall for a card
         description: [item.description, item.definition, item.ontology_instance?.description].find(text => text && text !== label),
-        facts: entry.facts.map(present).filter(Boolean),
-        links: [...entry.links.map(present).filter(Boolean), ...(item.builder_url ? [{ label: 'Open in Experiment Builder', href: item.builder_url }] : [])],
+        facts,
+        links: [...links, ...(item.builder_url ? [{ label: 'Open in Experiment Builder', href: item.builder_url }] : [])],
         properties: propertiesOf(item),
         words: [item.name, item.label, item.title, item.symbol, item.acronym, item.iri, item.type].filter(Boolean).join(' '),
     };
+}
+
+/** All *items* as the explorer lists them. */
+function refsOf(items) {
+    return Object.values(Object.groupBy(items, item => item.type)).flatMap(alike => {
+        const cards = KGComponents.Card.describe(alike);
+        return alike.map((item, i) => refOf(item, cards[i]));
+    });
 }
 
 class KnowledgeGraphBrowser {
@@ -56,11 +62,11 @@ class KnowledgeGraphBrowser {
     async start() {
         const address = new URLSearchParams(location.search);
         const entries = Object.values(KGTypes.types);
-        this.explorer.looks = Object.fromEntries(entries.map(({ cls, color, glyph }) => [cls, { tint: color, glyph }]));
+        this.explorer.looks = Object.fromEntries(entries.map(({ cls, tint, glyph }) => [cls, { tint, glyph }]));
         this.explorer.cls = KGTypes.types[address.get('class')]?.cls ?? null;
         this.setQuery(address.get('q') || '');
         const loaded = this.load();
-        this.explorer.host = { search: async () => (await loaded).map(refOf) };
+        this.explorer.host = { search: async () => refsOf(await loaded) };
         this.showView(location.hash === '#graph');
         await loaded.catch(() => {});
         if (address.get('open')) this.openFromUrl(address.get('open'));

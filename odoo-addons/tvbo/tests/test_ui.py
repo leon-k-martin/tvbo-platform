@@ -5,6 +5,8 @@ import json
 from odoo.tests import tagged
 from odoo.tests.common import HttpCase, new_test_user
 
+from ..controllers.ui import connection
+
 
 @tagged('post_install', '-at_install')
 class TestEditor(HttpCase):
@@ -40,6 +42,10 @@ class TestEditor(HttpCase):
         status, answer = self._call('render', spec={**starter, 'functions': {'f': {'name': 'f', 'callable': {'module': 'os', 'name': 'getcwd'}}}}, format='markdown')
         self.assertEqual(status, 400)
         self.assertIn('functions/f/callable/module', answer['detail'])
+
+    def test_one_connection_is_one_visitor(self):
+        for address, told in (('1.2.3.4', '1.2.3.4'), ('::ffff:1.2.3.4', '1.2.3.4'), ('2001:db8:1:2:3::4', '2001:db8:1:2::/64'), ('1.2.3.4:55', '1.2.3.4:55'), ('', '')):
+            self.assertEqual(connection(address), told)
 
     def test_someone_signed_in_can_save(self):
         new_test_user(self.env, login='ui_member', groups='base.group_portal')

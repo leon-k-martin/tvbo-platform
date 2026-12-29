@@ -89,8 +89,7 @@ r = requests.post(
 print(r.json())   # {'success': True, 'id': 124, 'visibility': 'private'}
 ```
 
-Pushing again with the same name **replaces** your existing record in place rather
-than creating a duplicate. The saved experiment then appears under
+Pushing again under the same name updates your draft in place. To rename an element, or to replace one that is published or in review, add `&replace=<id>`: its id came back from the first push. A published element goes back to draft until it is reviewed again; without its id the push is refused and nothing changes. The saved experiment then appears under
 [**Models and experiments**]({{base_url}}/my/models) and, once published, in the [Knowledge Graph]({{base_url}}/tvbo/kg). Models push the same way at
 `POST /api/tvbo/v1/models`.
 
@@ -100,7 +99,7 @@ than creating a duplicate. The saved experiment then appears under
 |---|---|---|
 | `GET /api/tvbo/v1/experiments` | list accessible experiments | key |
 | `GET /api/tvbo/v1/experiments/<id>?format=yaml\|json` | one experiment | key |
-| `POST /api/tvbo/v1/experiments?visibility=private\|shared` | save/replace an experiment | key |
+| `POST /api/tvbo/v1/experiments?visibility=private\|shared&replace=<id>` | save/replace an experiment | key |
 | `GET /api/tvbo/v1/models` · `GET /api/tvbo/v1/models/<id>` · `POST /api/tvbo/v1/models` | same, for models (Dynamics) | key |
 
 Curated, public models also ship with the `tvbo` package itself (see

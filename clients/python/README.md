@@ -41,8 +41,7 @@ tvbo.push_model(open("my_model.yaml").read(), visibility="private")
 tvbo.push_experiment(exp, visibility="shared")
 ```
 
-Pushing an element whose `name` matches one you already own updates it in place
-rather than creating a duplicate.
+Pushing again under the same name updates your draft in place. To rename an element, or to replace one that is published or in review, add `replace=<id>`: its id came back from the first push. A published element goes back to draft until it is reviewed again; without its id the push is refused and nothing changes.
 
 ## REST endpoints (for non-Python clients)
 
@@ -52,7 +51,7 @@ All require `Authorization: Bearer <key>`.
 | ------ | ---- | ------- |
 | GET  | `/api/tvbo/v1/models` | list accessible models |
 | GET  | `/api/tvbo/v1/models/<id>?format=yaml\|json` | one model |
-| POST | `/api/tvbo/v1/models` | push a model (YAML body, or `{"yaml": …, "visibility": …}`) |
+| POST | `/api/tvbo/v1/models` | push a model (YAML body, or `{"yaml": …, "visibility": …, "replace": …}`) |
 | GET  | `/api/tvbo/v1/experiments` | list accessible experiments |
 | GET  | `/api/tvbo/v1/experiments/<id>?format=yaml\|json` | one experiment |
 | POST | `/api/tvbo/v1/experiments` | push an experiment |

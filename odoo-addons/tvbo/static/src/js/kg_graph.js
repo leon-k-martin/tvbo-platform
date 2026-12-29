@@ -17,9 +17,6 @@ class KnowledgeGraphVisualization {
         this.zoom = null;
         this.g = null;
         this.limit = 500; // Default limit - must be high enough to include core ontology classes
-
-        // Ontology classes and untyped instances; each KG type's colour comes from KGTypes.
-        this.colors = { Class: '#667eea', instance: '#48bb78' };
     }
 
     /**
@@ -327,7 +324,7 @@ class KnowledgeGraphVisualization {
             .selectAll('line')
             .data(this.links)
             .join('line')
-            .attr('stroke', d => d.type === 'instance_of' ? '#48bb78' : '#999')
+            .attr('stroke', d => d.type === 'instance_of' ? '#5b6370' : '#999')
             .attr('stroke-opacity', 0.6)
             .attr('stroke-width', d => d.type === 'instance_of' ? 2 : 1)
             .attr('marker-end', 'url(#arrowhead)');
@@ -349,8 +346,8 @@ class KnowledgeGraphVisualization {
         // DB instances: hollow (white fill), colored stroke
         node.append('circle')
             .attr('r', d => this.getNodeRadius(d))
-            .attr('fill', d => d.db_type ? '#fff' : this.getNodeColor(d))
-            .attr('stroke', d => d.db_type ? this.getNodeColor(d) : '#fff')
+            .style('fill', d => d.db_type ? '#fff' : this.getNodeColor(d))
+            .style('stroke', d => d.db_type ? this.getNodeColor(d) : '#fff')
             .attr('stroke-width', d => d.db_type ? 2.5 : 2);
 
         // Add labels
@@ -431,9 +428,8 @@ class KnowledgeGraphVisualization {
     }
 
     getNodeColor(node) {
-        if (node.db_type) return KGTypes.types[node.db_type]?.color || this.colors.instance;
-        if (node.type === 'instance') return this.colors.instance;
-        return KGTypes.types[node.type]?.color || this.colors.Class;
+        if (node.type === 'instance' && !node.db_type) return KGTypes.get().tint;
+        return node.db_type ? KGTypes.get(node.db_type).tint : (KGTypes.types[node.type] || KGTypes.types.ontology).tint;
     }
 
     truncateLabel(text, maxLen = 15) {
@@ -520,8 +516,8 @@ class KnowledgeGraphVisualization {
         legend.innerHTML = `
             <div class="legend-title">Legend</div>
             <div class="legend-item">
-                <span class="legend-color" style="background:${this.colors.Class}"></span>
-                <span class="legend-label">Ontology Class</span>
+                <span class="legend-color" style="background:${KGTypes.types.ontology.tint}"></span>
+                <span class="legend-label">${KGTypes.types.ontology.label}</span>
             </div>
             <div class="legend-item">
                 <span class="legend-color" style="background:#fff;border:2.5px solid #718096"></span>
@@ -529,7 +525,7 @@ class KnowledgeGraphVisualization {
             </div>
             ${instanceTypes.map(t => `
                 <div class="legend-item" style="padding-left:18px">
-                    <span class="legend-color" style="background:#fff;border:2.5px solid ${t.color}"></span>
+                    <span class="legend-color" style="background:#fff;border:2.5px solid ${t.tint}"></span>
                     <span class="legend-label">${t.label}</span>
                 </div>
             `).join('')}

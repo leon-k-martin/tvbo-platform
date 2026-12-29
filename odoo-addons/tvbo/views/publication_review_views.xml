@@ -65,7 +65,7 @@
             <form>
                 <header>
                     <button name="button_approve" type="object" string="Approve &amp; Publish"
-                            class="btn-primary" invisible="publication_state != 'in_review'"
+                            class="btn-primary" invisible="publication_state != 'in_review' or owner_user_id == uid"
                             confirm="Approve this submission and publish it to the community?"/>
                     <button name="button_reject" type="object" string="Request changes"
                             invisible="publication_state != 'in_review'"/>

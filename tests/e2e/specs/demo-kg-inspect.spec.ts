@@ -62,7 +62,7 @@ test('KG demo: find and inspect a model', async ({ browser }) => {
   await page.waitForTimeout(1300);
   await ci.highlight(page, page.locator('.kg-modal-action-btn[data-action="download"]'), 2000);
   await page.waitForTimeout(1100);
-  await ci.highlight(page, page.locator('.kg-modal-builder-btn'), 2000);
+  await ci.highlight(page, page.locator('.kg-modal-builder-btn:not(.kg-modal-page-btn)'), 2000);
   await page.waitForTimeout(1500);
 
   const out = await ci.finish(context, page, DEST);

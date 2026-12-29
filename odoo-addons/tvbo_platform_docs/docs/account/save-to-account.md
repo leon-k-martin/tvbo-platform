@@ -10,7 +10,7 @@ Once you log in, your models and experiments live under **Models and experiments
 
 ## Save and find your work
 
-In the [Experiment Builder](../experiment-builder/index.md), open the **Share** column. There you save the whole experiment, or only its model, with **Save privately**. Log in before you start: logging in reloads the builder, so download the YAML first if you already changed something. Saving again under the same name updates what you saved.
+In the [Experiment Builder](../experiment-builder/index.md), open the **Share** column. There you save the whole experiment, or only its model, with **Save privately**. If you are not logged in, use the link there: what you changed is still open afterwards. Saving again updates what you saved. After you change the name, the builder asks whether to rename what you saved or to save a new one, and it asks before it takes something public off the site.
 
 ![The Share column with the two ways to save](img/builder-share.webp)
 

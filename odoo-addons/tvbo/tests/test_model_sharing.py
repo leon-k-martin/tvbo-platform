@@ -195,6 +195,18 @@ class TestModelSharing(TransactionCase):
             with self.assertRaises(AccessError, msg=str(vals)):
                 sent_back.with_user(reviewer).write(vals)
 
+    def test_a_reviewer_does_not_approve_their_own_submission(self):
+        administrator = new_test_user(self.env, login='tvbo_owner_administrator', groups='base.group_system')
+        for owner in (self.reviewer, administrator):
+            _, own = self._make_model('submitted_by_' + owner.login, owner, 'in_review')
+            with self.assertRaises(UserError, msg=owner.login):
+                own.with_user(owner).action_approve()
+            self.assertEqual(own.publication_state, 'in_review')
+            own._notify_reviewers()
+            self.assertNotIn(owner, own.activity_ids.user_id, 'nor are they asked to')
+        own.with_user(self.reviewer).action_approve()
+        self.assertEqual((own.publication_state, own.reviewer_id), ('published', self.reviewer))
+
     def test_a_curated_record_cannot_be_saved_as_someones_own(self):
         curated = self.Dyn.create({'name': 'curated'})
         self._keep_by_seed(curated)

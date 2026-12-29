@@ -22,7 +22,7 @@ export default defineConfig({
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
-    launchOptions: proxyLaunchOptions(),
+    launchOptions: { ...proxyLaunchOptions(), args: process.platform === 'darwin' ? ['--use-angle=metal'] : [] }, // a Mac draws the 3D figures on its graphics chip
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },

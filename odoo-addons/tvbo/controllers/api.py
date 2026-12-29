@@ -19,6 +19,7 @@ import json
 from .assets import json_payload
 from .records import validate_record
 from .visibility import visible_record, visible_records
+from ..models.model_sharing import NameTaken
 
 from odoo import http
 from odoo.http import request
@@ -132,8 +133,23 @@ class TVBOApi(http.Controller):
     # ------------------------------------------------------------------ #
     # Push (save from Python)
     # ------------------------------------------------------------------ #
+    def _save(self, obj, replace):
+        """The sharing entry of *obj*, saved over the user's own element whose id is *replace*, or without one over their draft of its name."""
+        shares = self._shares()
+        if replace:
+            share = next((share for share in shares.owned(shares.saved_model(obj)) if str(share.target.id) == str(replace)), None)
+            if not share:
+                raise ValueError('replace names no element of yours.')
+            return shares.save_element(obj, share.target.id)
+        try:
+            return shares.save_element(obj)
+        except NameTaken as taken:
+            if taken.share.publication_state in ('in_review', 'published'):
+                raise
+            return shares.save_element(obj, taken.share.target.id)
+
     def _push(self, class_name):
-        """Save the pushed record as a private draft of the request's user, over their element of the same name (``ModelShare.save_element``). ``?visibility=shared`` (or ``public``, ``publish``) submits it for review as well, which never makes it public by itself, and ``share_with`` (logins or emails, separated by commas) shares it with these people."""
+        """Save the pushed record as a private draft of the request's user, in place of their own element whose id is ``replace``, or without one of their draft of the same name (``ModelShare.save_element``). An element of that name that is published or in review is replaced only by its id, since that takes it back to draft: 409 names it otherwise. ``?visibility=shared`` (or ``public``, ``publish``) submits it for review as well, which never makes it public by itself, and ``share_with`` (logins or emails, separated by commas) shares it with these people."""
         from ..models import pydantic_loader
 
         raw = request.httprequest.get_data(as_text=True) or ''
@@ -142,11 +158,14 @@ class TVBOApi(http.Controller):
         qs_vis = (request.httprequest.args.get('visibility') or '').lower()
         publish_intent = qs_vis in _publish_words
         share_with = request.httprequest.args.get('share_with') or ''
+        replace = request.httprequest.args.get('replace')
         try:
             if 'json' in ctype:
                 payload = json.loads(raw) if raw else {}
                 if isinstance(payload, dict) and str(payload.get('visibility', '')).lower() in _publish_words:
                     publish_intent = True
+                if isinstance(payload, dict) and payload.get('replace'):
+                    replace = payload['replace']
                 if isinstance(payload, dict) and payload.get('share_with'):
                     sw = payload['share_with']
                     share_with = sw if isinstance(sw, str) else ','.join(sw)
@@ -163,13 +182,17 @@ class TVBOApi(http.Controller):
         # One savepoint for the element and its collaborators: a push that fails keeps what was stored.
         try:
             with request.env.cr.savepoint():
-                share = self._shares().save_element(obj)
+                share = self._save(obj, replace)
                 # Peer-to-peer share with named collaborators (instant, no review).
                 collaborators = self._shares().env['res.users']
                 for term in [t.strip() for t in share_with.split(',') if t.strip()]:
                     collaborators |= self._shares()._resolve_user(term)
                 if collaborators:
                     share.share_with_users(collaborators)
+        except NameTaken as taken:
+            other = taken.share
+            return self._resp({'error': 'name_taken', 'detail': 'You already have this name. Change it, or add replace=<id> to replace that element, which takes it back to draft if it is published or in review.',
+                               'id': other.target.id, 'url': other.page_url(), 'publication_state': other.publication_state}, status=409)
         except Exception as exc:  # noqa: BLE001 - savepoint rolled back; what was stored is intact
             return self._resp({'error': 'create_failed', 'detail': str(exc)}, status=422)
 

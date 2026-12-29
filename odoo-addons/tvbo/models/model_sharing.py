@@ -25,7 +25,7 @@ small state machine before it becomes visible to the community:
 - **Technical validation** (``run_technical_validation``) runs automatically on
   submit — schema validity, metadata completeness, reference integrity and a
   best-effort runnable smoke-test. It must pass before a human ever sees it.
-- **Peer review** is done by internal staff in ``group_tvbo_reviewer``. A single reviewer's approval publishes the element; a rejection returns it to the owner with a note, and so does sending back an element that is published, which takes it off the public site. Every transition is written to ``tvbo.publication_review`` for an auditable trail.
+- **Peer review** is done by internal staff in ``group_tvbo_reviewer``. The approval of a single reviewer, who is not its owner, publishes the element; a rejection returns it to the owner with a note, and so does sending back an element that is published, which takes it off the public site. Every transition is written to ``tvbo.publication_review`` for an auditable trail.
 
 The state machine is the single source of truth: what a user may see follows from ``publication_state``, the owner and the collaborators (``hidden_ids``). The legacy ``visibility`` field (``shared`` iff ``published``) is computed from the state and only reported by the REST API.
 """
@@ -62,6 +62,14 @@ _TARGET_FIELDS = {
 }
 _LIBRARY = '__tvbo_library__'
 """Namespace of the external IDs that mark a record an administrator added to the library (:meth:`ModelShare.curate`). It is no addon, so an upgrade never prunes these rows, and Odoo drops each with its record."""
+
+
+class NameTaken(ValueError):
+    """A save under a name that *share*, another element of the user, already has."""
+
+    def __init__(self, share):
+        super().__init__(_('You already have another one with this name.'))
+        self.share = share
 
 
 def _share_field(model_name):
@@ -280,24 +288,31 @@ class ModelShare(models.Model):
 
     @api.model
     @api.private
-    def saved_as(self, spec):
-        """The sharing entry of the current user's element that saving *spec* replaces: the one of its class and name; empty where there is none."""
-        share_field = _share_field('tvbo.' + _camel_to_snake(type(spec).__name__))
-        if not share_field:
+    def saved_model(self, spec):
+        """The model that *spec*, a validated tvbo object, is saved in."""
+        model_name = 'tvbo.' + _camel_to_snake(type(spec).__name__)
+        if not _share_field(model_name):
             raise ValueError(_('Only models, experiments and studies are saved to an account.'))
-        owned = self.sudo().search([(share_field, '!=', False), ('owner_user_id', '=', self.env.uid)])
-        rec_name = owned.mapped(share_field)._rec_name
-        name = getattr(spec, rec_name)
-        return owned.filtered(lambda share: name and share.target[rec_name] == name)[:1]
+        return model_name
 
     @api.model
     @api.private
-    def save_element(self, spec):
-        """Save *spec*, a model, an experiment or a study as a validated tvbo object, as the current user's, and return its sharing entry: a new private draft, or in place of the element of that name they own, which keeps its id, its collaborators and its history and goes back to draft if it was reviewed. A save that fails changes nothing."""
-        model_name = 'tvbo.' + _camel_to_snake(type(spec).__name__)
+    def owned(self, model_name):
+        """The sharing entries of the current user's saved elements of the model *model_name*."""
+        return self.sudo().search([(_share_field(model_name), '!=', False), ('owner_user_id', '=', self.env.uid)])
+
+    @api.model
+    @api.private
+    def save_element(self, spec, known=None):
+        """Save *spec*, a model, an experiment or a study as a validated tvbo object, as the current user's, and return its sharing entry: a new private draft, or in place of their element whose id is *known*, under a new name if *spec* has one. That element keeps its id, its collaborators and its history, and goes back to draft if it was reviewed. A name that another element of theirs has is refused (:class:`NameTaken`), and a save that fails changes nothing."""
+        model_name = self.saved_model(spec)
         share_field = _share_field(model_name)
+        owned, rec_name = self.owned(model_name), self.env[model_name]._rec_name
+        share, name = owned.filtered(lambda share: share.target.id == known), getattr(spec, rec_name)
+        namesakes = owned.filtered(lambda share: name and share.target[rec_name] == name)
+        if namesakes and share not in namesakes:
+            raise NameTaken(namesakes[0])
         with self.env.cr.savepoint():
-            share = self.saved_as(spec)
             made = {MADE: []}
             record = self.env[model_name].sudo().browse(_create_record(self.env, model_name, spec.model_dump(mode='python', by_alias=True, exclude_none=True), made))
             if share:
@@ -543,7 +558,8 @@ class ModelShare(models.Model):
             return {'id': 'runnable', 'label': 'Runnable smoke-test', 'ok': False,
                     'detail': 'Cannot run: the experiment does not validate.'}
         try:
-            failure = apart.call('short_run', spec=to_dict(obj))
+            with apart.asked_by(f'user {self.owner_user_id.id}', member=True):
+                failure = apart.call('short_run', spec=to_dict(obj))
         except ValueError as refusal:
             return {'id': 'runnable', 'label': 'Runnable smoke-test', 'ok': True, 'skipped': True,
                     'detail': 'The server did not run it (%s); run manually.' % refusal}
@@ -639,9 +655,11 @@ class ModelShare(models.Model):
         return {'success': True, 'state': 'draft'}
 
     def action_approve(self, note=None):
-        """Reviewer action: approve and publish. The decision is written as the platform, which is the only way a state changes (:meth:`write`)."""
+        """Reviewer action: approve and publish what someone else submitted. The decision is written as the platform, which is the only way a state changes (:meth:`write`)."""
         self._ensure_reviewer()
         for share in self.sudo():
+            if share.owner_user_id == self.env.user:
+                raise UserError(_('Another reviewer decides on your own submission.'))
             if share.publication_state != 'in_review':
                 raise UserError(_('Only submissions awaiting review can be approved.'))
             reason = note or share.review_decision_note
@@ -743,7 +761,7 @@ class ModelShare(models.Model):
             self.message_post(body=_('Submitted for peer review by %s.') % self.owner_user_id.name)
         except Exception:  # noqa: BLE001
             pass
-        for reviewer in self._reviewers()[:25]:
+        for reviewer in (self._reviewers() - self.owner_user_id)[:25]:
             try:
                 self.activity_schedule(
                     'mail.mail_activity_data_todo', user_id=reviewer.id,

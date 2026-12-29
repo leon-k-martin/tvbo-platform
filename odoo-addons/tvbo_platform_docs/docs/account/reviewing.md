@@ -16,7 +16,7 @@ members submit content; reviewers decide whether it is published.*
 Reviewers are internal Odoo users added to the **Publication Reviewer**
 (`group_tvbo_reviewer`) group. Grant it in **Settings → Users → (user) → Other →
 TVBO Platform → Publication Reviewer**, or by adding the user to the group record.
-A single reviewer's approval is enough to publish.
+The approval of one reviewer is enough to publish, but nobody approves their own submission, administrators included. So the group needs at least two people if reviewers submit work of their own.
 
 ## The queue
 

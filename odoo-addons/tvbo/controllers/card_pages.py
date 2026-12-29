@@ -20,7 +20,7 @@ from ..models import ingest
 from .assets import json_payload
 from .kg_api import _KG_ENTITY_CONFIG, _KG_TYPE_BY_MODEL, KnowledgeGraphAPI, written_by_tvbo
 from .records import validate_record
-from .ui import visitor
+from .ui import asker
 from .visibility import visible_record
 
 _logger = logging.getLogger(__name__)
@@ -147,7 +147,7 @@ class CardPages(http.Controller):
         if errors:
             return json_payload({"error": "validation_error", "errors": errors}, status=422)
         try:
-            with apart.turn(visitor()):
+            with asker():
                 return write(obj, record.display_name or f"{entity_type}_{record_id}")
         except Exception as exc:  # noqa: BLE001 - tvbo refuses a record with errors of many kinds
             _logger.info("tvbo wrote no file of %s %s: %s", entity_type, record_id, exc)

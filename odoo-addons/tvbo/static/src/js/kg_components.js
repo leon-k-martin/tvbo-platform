@@ -106,6 +106,77 @@ function renderMarkdownWithMath(md) {
 }
 
 // ============================================================
+// CARD
+// ============================================================
+/**
+ * What a card says about an item, by one rule for every type, read from the record: the KG records it holds, the sizes of its collections, its other values, and what uses it. The explorer shows the first few.
+ */
+KGComponents.Card = {
+    /** A longer value is for the detail view. */
+    longest: 40,
+    /** Who made it, which stands under the title with the year. */
+    makers: ['authors', 'author', 'maintainer'],
+
+    /** "Jansen & Rit (1995)" for a paper, "Brian Team" for a tool: the family names as a citation gives them (one, two, or the first "et al."), and the year. */
+    byline(item) {
+        const names = KGTypes.lines(item[this.makers.find(field => item[field])] || '').map(name => name.split(',')[0].trim());
+        const who = names.length > 2 || names.includes('others') ? `${names[0]} et al.` : names.join(' & ');
+        return [who, item.year > 0 && (who ? `(${item.year})` : item.year)].filter(Boolean).join(' ');
+    },
+
+    /** The item's own values as `[field, value as the detail view writes it]`, without what names it or stands in the byline. */
+    values(item) {
+        const said = new Set([...this.makers, 'year', 'citekey']);
+        const plain = raw => raw !== 0 && raw !== item.title && KGTypes.filled(raw) && (typeof raw !== 'object' || typeof raw[0] === 'string');
+        return Object.entries(item)
+            .filter(([field, raw]) => (['is_a', 'requires'].includes(field) || !KGComponents.Metadata.hides(field)) && !said.has(field) && plain(raw))
+            .map(([field, raw]) => [field, KGTypes.format(field, Number.isInteger(raw) || typeof raw !== 'number' ? raw : +raw.toPrecision(4))])
+            .filter(([, shown]) => KGTypes.filled(shown));
+    },
+
+    /** The item's facts, `{ field, label, value }`, in groups from what tells most about it to what tells least. */
+    facts(item) {
+        const more = ({ count, names }) => (count > names.length ? ` +${count - names.length}` : '');
+        const words = ({ names }) => names.map(name => name.replace(/_/g, ' ')).join(', ');
+        const label = field => KGTypes.label(field);
+        const groups = { records: [], sizes: [], parts: [], choices: [], values: [], users: [] };
+        for (const [field, held] of Object.entries(item.related || {})) {
+            if (held.enum) groups.choices.push({ field, label: label(field), value: words(held) });
+            else if (held.type && held.names.length) groups.records.push({ field, label: label(field), value: held.names.join(', ') + more(held) + KGTypes.changes(held) });
+            else if (held.many) groups.sizes.push({ field, label: label(field), value: String(held.count) });
+            else if (held.names.length) groups.parts.push({ field, label: label(field), value: words(held) + more(held) });
+        }
+        for (const [field, shown] of this.values(item)) {
+            if (field.startsWith('number_of_')) Number(shown) > 1 && groups.sizes.push({ field, label: label(field.replace('number_of_', '')), value: shown });
+            else if (item[field] === true) groups.values.push({ field, value: label(field) });
+            else if (!shown.href && String(shown).length <= this.longest) groups.values.push({ field, label: label(field), value: shown });
+        }
+        for (const [type, users] of Object.entries(item.used_by || {})) {
+            if (type !== item.type && users.names.length) groups.users.push({ field: type, label: `Used by ${KGTypes.get(type).label.toLowerCase()}`, value: users.names.join(', ') + more(users) });
+        }
+        return Object.values(groups);
+    },
+
+    /** The facts and the first web addresses of each of *items*, all of one type. In each group a field that more of them fill comes first, and what is the same for every one of them is left out, since it tells none apart. */
+    describe(items) {
+        const tally = keys => keys.reduce((counts, key) => counts.set(key, (counts.get(key) || 0) + 1), new Map());
+        const text = ({ label, value }) => `${label || ''} ${value}`;
+        const ordered = (all, field) => {
+            const filled = tally(all.flat().map(field));
+            return all.map(entries => entries.toSorted((a, b) => filled.get(field(b)) - filled.get(field(a))));
+        };
+        const facts = items.map(item => this.facts(item));
+        const groups = facts[0].map((_, i) => ordered(facts.map(of => of[i]), fact => fact.field));
+        const same = tally(facts.flat(2).map(text));
+        const links = ordered(items.map(item => this.values(item).filter(([, shown]) => shown.href)), ([field]) => field);
+        return items.map((_, i) => ({
+            facts: [...new Map(groups.flatMap(group => group[i]).filter(fact => items.length === 1 || same.get(text(fact)) < items.length).map(fact => [text(fact), fact])).values()],
+            links: links[i].slice(0, 3).map(([field, { href }]) => ({ label: KGTypes.label(field), href })),
+        }));
+    },
+};
+
+// ============================================================
 // METADATA COMPONENT
 // ============================================================
 /**
@@ -114,6 +185,7 @@ function renderMarkdownWithMath(md) {
 KGComponents.Metadata = {
     /** Fields the detail view shows elsewhere, or that only the page itself uses. */
     hidden: new Set(['id', 'record_id', 'type', 'name', 'title', 'label', 'description', 'definition', 'thumbnail', 'report_url', 'equation_latex', 'related', 'used_by', 'copies', 'storid', 'tags', 'symbol', 'iri', 'is_a', 'requires', 'ontology_type', 'page', 'builder_url', 'references']),
+    hides: field => KGComponents.Metadata.hidden.has(field) || field.startsWith('ontology_'),
 
     render(item, link = KGComponents.inPlace) {
         const esc = KGComponents.escapeHtml;
@@ -126,7 +198,7 @@ KGComponents.Metadata = {
         const linked = summary => summary.names.map((name, i) => (summary.type ? `<a href="${esc(link(summary.type, summary.ids[i]))}">${esc(name)}</a>` : esc(name))).join(', ') + (summary.count > summary.names.length ? ` <span class="kg-metadata-more">and ${summary.count - summary.names.length} more</span>` : '');
         const rows = [];
         for (const [key, raw] of Object.entries(item)) {
-            if (this.hidden.has(key) || key.startsWith('ontology_') || !KGTypes.filled(raw) || (typeof raw === 'object' && !Array.isArray(raw))) continue;
+            if (this.hides(key) || !KGTypes.filled(raw) || (typeof raw === 'object' && !Array.isArray(raw))) continue;
             const shown = KGTypes.format(key, raw);
             if (KGTypes.filled(shown)) rows.push([KGTypes.label(key), show(shown)]);
         }
@@ -305,6 +377,7 @@ KGComponents.Modal = class {
         const modal = document.createElement('div');
         modal.id = this.id;
         modal.className = 'kg-modal hidden';
+        modal.dataset.tvboTheme = 'light';
         modal.innerHTML = `
             <div class="kg-modal-backdrop"></div>
             <div class="kg-modal-dialog">
@@ -398,7 +471,7 @@ KGComponents.Modal = class {
             thumbWrap.innerHTML = `<img class="kg-modal-thumb" src="${thumbnailUrl}" alt="" onerror="this.parentElement.style.display='none'" />`;
             thumbWrap.style.display = '';
         } else if (typeInfo) {
-            thumbWrap.innerHTML = `<span class="kg-modal-type-icon" style="background:${typeInfo.gradient}"><i class="${typeInfo.icon}"></i></span>`;
+            thumbWrap.innerHTML = `<span class="kg-modal-type-icon" style="background:${typeInfo.tint}"><i class="${typeInfo.icon}"></i></span>`;
             thumbWrap.style.display = '';
         } else {
             thumbWrap.style.display = 'none';

@@ -59,8 +59,8 @@ draft ──submit──▶ [run_technical_validation]
 
 Transitions (all on `tvbo.model_share`):
 
-- `submit_for_review()` — owner; validates, then `→ in_review` on pass. Schedules a to-do activity for each reviewer, which makes them followers of the row, and logs `submit`.
-- `action_approve(note)` — reviewer; `→ published`, stamps `published_date` / `reviewer_id`, notifies owner with the note, releases the reviewers (deletes the row's to-dos and unsubscribes its followers), logs `approve` and empties the reviewer's note.
+- `submit_for_review()` — owner; validates, then `→ in_review` on pass. Schedules a to-do activity for each reviewer but the owner, which makes them followers of the row, and logs `submit`.
+- `action_approve(note)` — a reviewer who is not the owner; `→ published`, stamps `published_date` / `reviewer_id`, notifies owner with the note, releases the reviewers (deletes the row's to-dos and unsubscribes its followers), logs `approve` and empties the reviewer's note.
 - `action_reject(note)` — reviewer; a submission or a published element `→ changes_requested`, note required, notifies owner, logs `reject` and keeps the note as the feedback the owner reads. On a published element this withdraws it from the public, also when its owner's account is gone.
 - `withdraw()` — owner; any state `→ draft`.
 - Backend button wrappers: `button_submit`, `button_approve`, `button_reject`, `button_revalidate` (raise `UserError` so the web client shows a dialog) and `button_open`, which opens the element's page on the website.

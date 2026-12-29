@@ -40,6 +40,6 @@ const [{ httpHost }, spec] = await Promise.all([
 ]);
 if (spec) {
     editor.spec = spec;
-    editor.known = Object.fromEntries(Object.entries({ experiment: 'SimulationExperiment', dynamics: 'Dynamics' }).filter(([type]) => query.has(type)).map(([type, cls]) => [cls, Number(query.get(type))]));
+    editor.known = JSON.parse(editor.dataset.known);
 }
 editor.host = httpHost('/tvbo');

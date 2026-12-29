@@ -7,7 +7,7 @@
                 <link t-foreach="serialisations" t-as="serialisation" rel="alternate" t-att-type="serialisation['media_type']" t-att-href="serialisation['href']"/>
             </t>
             <div id="wrap" class="tvbo-card-page">
-                <link rel="stylesheet" href="/tvbo/z/src/css/kg_components.css?v=7"/>
+                <link rel="stylesheet" href="/tvbo/z/src/css/kg_components.css?v=8"/>
                 <link rel="stylesheet" href="/tvbo/z/src/css/card_page.css?v=16"/>
                 <t t-set="term" t-value="blocks[0] if blocks else None"/>
                 <div class="container py-4">
@@ -154,8 +154,8 @@
                     <script src="/tvbo/z/src/js/math.js?v=1"/>
                     <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"/>
                     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"/>
-                    <script src="/tvbo/z/src/js/kg_types.js?v=7"/>
-                    <script src="/tvbo/z/src/js/kg_components.js?v=11"/>
+                    <script src="/tvbo/z/src/js/kg_types.js?v=9"/>
+                    <script src="/tvbo/z/src/js/kg_components.js?v=12"/>
                     <script src="/tvbo/z/src/js/kg_page.js?v=5"/>
                 </t>
             </div>

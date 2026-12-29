@@ -12,6 +12,8 @@ import os
 import tempfile
 from unittest.mock import patch
 
+from markupsafe import escape
+
 from odoo.tests import tagged
 from odoo.tests.common import HttpCase, new_test_user
 
@@ -122,6 +124,25 @@ class TestApiHttp(HttpCase):
         self.assertEqual(len(again), 1, 'replace-on-name: still exactly one')
         self.assertEqual(again[0]['label'], 'Two', 'updated in place')
 
+    def test_a_push_replaces_what_was_reviewed_only_by_its_id_which_also_renames(self):
+        first = self._post('/api/tvbo/v1/models', 'name: ApiReviewed\nlabel: One\n').json()
+        share = self.Share.search([('dynamics_id', '=', first['id'])])
+        for state in ('in_review', 'published'):
+            share.publication_state = state
+            refused = self._post('/api/tvbo/v1/models', 'name: ApiReviewed\nlabel: Two\n')
+            self.assertEqual((refused.status_code, refused.json()['error'], refused.json()['id']), (409, 'name_taken', first['id']))
+            share.invalidate_recordset()
+            self.assertEqual((share.publication_state, share.dynamics_id.label), (state, 'One'))
+        renamed = self._post(f"/api/tvbo/v1/models?replace={first['id']}", 'name: ApiRenamed\nlabel: Two\n').json()
+        share.invalidate_recordset()
+        self.assertEqual((renamed['id'], renamed['name'], share.publication_state), (first['id'], 'ApiRenamed', 'draft'))
+        self.assertFalse(self.Dyn.search([('name', '=', 'ApiReviewed')]))
+        of_bob = self._model('ApiOfBob', self.bob)
+        for replace in (of_bob.id, 'abc'):
+            refused = self._post(f'/api/tvbo/v1/models?replace={replace}', 'name: ApiTakenOver\n')
+            self.assertEqual((refused.status_code, refused.json()['detail']), (422, 'replace names no element of yours.'))
+        self.assertFalse(self.Dyn.search([('name', '=', 'ApiTakenOver')]))
+
     def test_an_equation_that_is_code_never_runs_when_a_model_is_written_as_code(self):
         """A pushed model whose equation is Python and not mathematics must not run on the server: tvbo refuses it."""
         mark = os.path.join(self.enterContext(tempfile.TemporaryDirectory()), 'mark')
@@ -231,6 +252,22 @@ class TestApiHttp(HttpCase):
         self.assertEqual(self._save(name='BuilderTaken', known=first['id'], description='the second').json()['id'], first['id'])
         stored.invalidate_recordset()
         self.assertEqual(stored.description, 'the second')
+
+    def test_a_save_under_a_new_name_renames_the_element_it_was_opened_from(self):
+        self.authenticate('api_alice', 'api_alice')
+        first, other = (self._save(name=name).json() for name in ('BuilderOld', 'BuilderOther'))
+        self.assertEqual(self._save(name='BuilderOther', known=first['id']).json()['taken']['id'], other['id'], 'another one has that name')
+        self.assertEqual(self._save(name='BuilderNew', known=first['id']).json()['id'], first['id'])
+        self.env.invalidate_all()
+        self.assertEqual((self.Dyn.browse(first['id']).name, self.Dyn.search_count([('name', '=', 'BuilderOld')])), ('BuilderNew', 0))
+        self.assertNotEqual(self._save(name='BuilderCopy').json()['id'], first['id'], 'and without it a new one is made')
+        of_bob = self._model('BuilderOfBob', self.bob)
+        self.assertNotEqual(self._save(name='BuilderMine', known=of_bob.id).json()['id'], of_bob.id, 'nor is another user\'s replaced')
+        self.assertEqual(of_bob.name, 'BuilderOfBob')
+        own = {'Dynamics': {'id': first['id'], 'url': first['url'], 'name': 'BuilderNew', 'published': False}}
+        for opened, known in ((first['id'], own), (of_bob.id, {}), ('x', {}), (f"{first['id']}&experiment=1", {})):
+            page = self._get(f'/tvbo/configurator?dynamics={opened}', headers={}).text
+            self.assertIn(f'data-known="{escape(json.dumps(known))}"', page)
 
     def test_a_zero_and_a_no_come_back_as_they_were_saved(self):
         """Odoo stores a JSON zero as nothing and reads nothing as ``False``; a value nobody gave stays not given."""

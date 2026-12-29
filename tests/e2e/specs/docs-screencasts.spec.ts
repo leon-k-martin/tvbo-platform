@@ -173,11 +173,10 @@ test('cast: build an experiment', async ({ browser }) => {
     await sleep(2500);
     // The model: its box in the map, then another one from Explore in its place.
     await c.press(button(/^Dynamics/), 1800);
-    await c.press(page.getByLabel('Search', { exact: true }).first(), 300);
+    await c.press(page.locator('tvbo-explorer').getByLabel('Search', { exact: true }), 300);
     await page.keyboard.type('JansenRit', { delay: 90 });
     await sleep(1800);
     await c.press(page.getByRole('button', { name: 'Use JansenRit', exact: true }), 2600);
-    await c.press(page.getByRole('navigation', { name: 'Path to this part' }).getByRole('button').first(), 1600);
     // The payoff: the whole experiment as one text that passes the check, ready to download.
     await c.press(column('Explore'), 800);
     await c.press(column('YAML'), 2600);

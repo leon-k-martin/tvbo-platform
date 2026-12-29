@@ -299,7 +299,7 @@ def _safe_search_read(model_name, fields, domain=None, limit=None):
 
 
 def _get_model_field_names(model_name, include_relations=False):
-    """Get serializable field names from model metadata.
+    """Get serializable field names from model metadata, in the order of the schema.
 
     This is schema-driven and adapts automatically to generated model changes.
     """
@@ -319,7 +319,7 @@ def _get_model_field_names(model_name, include_relations=False):
 
         field_names.append(field_name)
 
-    return sorted(field_names)
+    return field_names
 
 
 def _normalize_field_value(field, value, detail=False):
@@ -377,8 +377,8 @@ def _normalize_row(model_name, row, detail=False):
     return normalized
 
 
-def _link_summaries(ids, links):
-    """For each id in *ids*, its links as a card shows them. *links* maps ``(id, key)`` to the linked records, and each becomes ``{'count', 'names', 'ids', 'type'}``: how many there are, the names and ids of the first few that have a name (read in one batch per model), and the KG type the linked records belong to, if any, so the page can open them. Values of an enumeration are all named and marked ``'enum': True``, so the page can filter by them."""
+def _link_summaries(ids, links, collections=()):
+    """For each id in *ids*, its links as a card shows them. *links* maps ``(id, key)`` to the linked records, and each becomes ``{'count', 'names', 'ids', 'type'}``: how many there are, the names and ids of the first few that have a name (read in one batch per model), and the KG type the linked records belong to, if any, so the page can open them. Values of an enumeration are all named and marked ``'enum': True``, so the page can filter by them, and a key among *collections*, which can hold more than one, is marked ``'many': True``."""
     first = {key: linked if is_enum(linked) else linked[:_KG_LINK_NAMES] for key, linked in links.items()}
     shown = {}
     for linked in first.values():
@@ -387,7 +387,7 @@ def _link_summaries(ids, links):
     summaries = {record_id: {} for record_id in ids}
     for (record_id, key), linked in links.items():
         named = [linked_id for linked_id in first[record_id, key].ids if names[linked._name, linked_id]]
-        summaries[record_id][key] = {'count': len(linked), 'names': [names[linked._name, linked_id] for linked_id in named], 'ids': named, 'type': _KG_TYPE_BY_MODEL.get(linked._name), **({'enum': True} if is_enum(linked) else {})}
+        summaries[record_id][key] = {'count': len(linked), 'names': [names[linked._name, linked_id] for linked_id in named], 'ids': named, 'type': _KG_TYPE_BY_MODEL.get(linked._name), **({'enum': True} if is_enum(linked) else {}), **({'many': True} if key in collections else {})}
     return summaries
 
 
@@ -422,7 +422,7 @@ def _related(records):
             continue
         with _unless_unreadable(f'{records._name}.{name}'):
             links.update({(record.id, name): linked for record in records if (linked := visible(record[name], hidden_ids))})
-    return _link_summaries(records.ids, links)
+    return _link_summaries(records.ids, links, {name for name, field in records._fields.items() if field.type != 'many2one'})
 
 
 def _twins(records):

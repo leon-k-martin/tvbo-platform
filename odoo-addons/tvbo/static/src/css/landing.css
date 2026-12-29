@@ -1,4 +1,5 @@
 /* Front page and About page, scoped under .tvbo-landing so nothing leaks into the rest of the platform; Space Grotesk, self-hosted as a 22 KB variable woff2, sets the headings and body copy stays on the system stack. */
+:root:has(.tvbo-landing){color-scheme:light} /* the class colours of tvbo-ui come with a dark scheme for a dark system */
 @font-face{
   font-family:"Space Grotesk";
   font-style:normal;

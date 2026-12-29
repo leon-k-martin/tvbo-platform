@@ -19,7 +19,7 @@ RAW_DIR="${1:-$HERE/screencast-raw}"
 VID_OUT="$REPO/odoo-addons/tvbo_platform_docs/static/video"
 IMG_OUT="$REPO/odoo-addons/tvbo_platform_docs/static/img"
 
-command -v ffmpeg >/dev/null || { echo "ffmpeg not found" >&2; exit 1; }
+for tool in ffmpeg cwebp; do command -v "$tool" >/dev/null || { echo "$tool not found" >&2; exit 1; }; done
 mkdir -p "$VID_OUT" "$IMG_OUT"
 
 # Average luminance (Y) of the frame at time $2 of file $1.
@@ -77,11 +77,12 @@ content_start() {
 }
 
 shopt -s nullglob
-# WebP at q80, which halves a q:v 3 JPEG of the same frame with no visible loss on
-# UI footage. The poster loads on every page view; the video only loads on play.
+# WebP at q80, which halves a JPEG of the same frame with no visible loss on UI footage: the poster loads on every page view, the video only on play.
 write_poster() {
-  ffmpeg -hide_banner -loglevel error -ss "$2" -i "$1" -frames:v 1 -f image2 -c:v libwebp \
-    -quality 80 -compression_level 6 "$3" -y
+  local tmp; tmp="$(mktemp).png"
+  ffmpeg -hide_banner -loglevel error -ss "$2" -i "$1" -frames:v 1 "$tmp" -y
+  cwebp -quiet -q 80 -m 6 "$tmp" -o "$3"
+  rm -f "$tmp"
 }
 
 found=0

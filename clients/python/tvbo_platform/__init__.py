@@ -77,11 +77,11 @@ class TVBOPlatform:
 
         return Dynamics.from_string(self.get_model_yaml(model_id))
 
-    def push_model(self, spec, visibility: str = "private") -> dict:
-        """Save a model. ``spec`` may be YAML text, a dict, or a tvbo object."""
+    def push_model(self, spec, visibility: str = "private", replace: int | None = None) -> dict:
+        """Save a model. ``spec`` may be YAML text, a dict, or a tvbo object. ``replace`` is the id of your own model to save it over, also under a new name; without it your draft of the same name is updated."""
         return self._post(
             "/api/tvbo/v1/models",
-            {"yaml": _to_yaml(spec), "visibility": visibility},
+            {"yaml": _to_yaml(spec), "visibility": visibility, "replace": replace},
         ).json()
 
     # -- experiments ----------------------------------------------------
@@ -102,11 +102,11 @@ class TVBOPlatform:
 
         return SimulationExperiment.from_string(self.get_experiment_yaml(experiment_id))
 
-    def push_experiment(self, spec, visibility: str = "private") -> dict:
-        """Save an experiment. ``spec`` may be YAML text, a dict, or a tvbo object."""
+    def push_experiment(self, spec, visibility: str = "private", replace: int | None = None) -> dict:
+        """Save an experiment, as :meth:`push_model` saves a model."""
         return self._post(
             "/api/tvbo/v1/experiments",
-            {"yaml": _to_yaml(spec), "visibility": visibility},
+            {"yaml": _to_yaml(spec), "visibility": visibility, "replace": replace},
         ).json()
 
 

@@ -2,6 +2,11 @@
  * TVB-O Knowledge Graph Browser Styles
  */
 
+/* The page is light also where the class colours of tvbo-ui come with a dark scheme. */
+:root:has(.tvbo-kg-container) {
+    color-scheme: light;
+}
+
 /* Global utility class */
 .hidden {
     display: none !important;
@@ -206,7 +211,7 @@
 }
 
 .graph-control-btn:hover {
-    background: #667eea;
+    background: var(--tvbo-accent-strong);
     color: white;
     transform: scale(1.05);
 }
@@ -285,8 +290,7 @@
 }
 
 .node:hover circle {
-    stroke: #667eea;
-    stroke-width: 3px;
+    stroke-width: 4px;
 }
 
 .links line {
