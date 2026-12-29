@@ -118,21 +118,6 @@ reconcile_schema() {
   fi
 }
 
-# Reconcile the building-block records (dynamics, couplings, integrators,
-# networks, observations, experiments, …) against the tvbo ground-truth YAML.
-#
-# These are seeded by the module's post_init_hook (models/ingest.py), but Odoo
-# runs post_init_hook ONLY on install (-i), never on upgrade (-u). On a deploy
-# (TVBO_UPGRADE=1) the upgrade prunes the legacy XML-seeded records as orphaned
-# ir.model.data and nothing re-seeds them, so the KG ends up showing ONLY the
-# ontology with zero database items. RESET_DB would fix it but is forbidden in
-# prod, so this acts as the version-independent data migration instead — same
-# pattern as reconcile_schema(): runs on every deploy, derives from ground truth.
-#
-# seed_database() is idempotent (skips records that already exist by natural key),
-# so running it every deploy is safe: it creates only what is missing, never
-# duplicates, and never touches user-created data. It also back-fills records that
-# a previous ingestion lost (e.g. after an ingest bug fix) without a DB reset.
 # Print a loud, greppable summary of the Knowledge Graph's database state to
 # STDOUT (the only log surface on this cluster — no kubectl). Returns 0 when the
 # building-block tables are populated, non-zero when the KG would show only the
@@ -197,6 +182,7 @@ recover_or_serve_or_hold() {
   handle_odoo_failure "$rc" "-d $DB_NAME -u tvbo (self-heal could not populate the KG)"
 }
 
+# seed_database() runs on every deploy, because Odoo runs post_init_hook, which also calls it, only on install: it makes what is missing, replaces a curated record that the installed tvbo has otherwise and deletes one it no longer has.
 reconcile_building_blocks() {
   local before after
   before=$(psql -h "$DB_HOST" -U "$DB_USER" -d "$DB_NAME" -tAc \

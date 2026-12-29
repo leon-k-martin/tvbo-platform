@@ -7,7 +7,7 @@ Python, using a personal API key.
 
 ```bash
 pip install ./clients/python            # from this repo
-# or, if you already have the tvbo package, the same client ships as `tvbo.platform`
+# or, if you already have the tvbo package, the same client ships as `tvbo.explore.platform`
 ```
 
 ## Authenticate
@@ -15,7 +15,7 @@ pip install ./clients/python            # from this repo
 Mint a key at `<platform>/my/api-keys` (shown once). Then:
 
 ```python
-from tvbo_platform import TVBOPlatform          # or: from tvbo.platform import TVBOPlatform
+from tvbo_platform import TVBOPlatform          # or: from tvbo.explore.platform import TVBOPlatform
 
 tvbo = TVBOPlatform(base_url="https://platform.example", api_key="tvbo_…")
 ```

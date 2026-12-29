@@ -13,7 +13,7 @@ from urllib.parse import urlencode
 from odoo import http
 from odoo.http import request
 from rdflib.namespace import OWL, SKOS
-from tvbo.utils import to_dict, to_yaml
+from tvbo.specify.records import to_dict, to_yaml
 from tvbo_ui import apart
 
 from ..models import ingest

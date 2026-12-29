@@ -37,10 +37,10 @@ from markupsafe import Markup
 from odoo import SUPERUSER_ID, _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
-from tvbo.utils import to_dict
+from tvbo.specify.records import to_dict
 from tvbo_ui import apart
 
-from .ingest import MADE, SCHEMA_MODELS, _camel_to_snake, _create_record, markers, store_as_given, unset_fields
+from .ingest import MADE, SCHEMA_MODELS, _camel_to_snake, _create_record, markers, take_over
 
 _logger = logging.getLogger(__name__)
 
@@ -317,7 +317,7 @@ class ModelShare(models.Model):
             record = self.env[model_name].sudo().browse(_create_record(self.env, model_name, spec.model_dump(mode='python', by_alias=True, exclude_none=True), made))
             if share:
                 parts = share.part_ids.records()
-                share.target._take_over(record)
+                take_over(share.target, record)
                 made[MADE].remove(record)
                 for records in [*parts, record]:
                     records.exists().unlink()
@@ -869,12 +869,6 @@ class SavedElement(models.AbstractModel):
     """Methods only: a field added to a schema entity would show up in the record's YAML."""
     _name = 'tvbo.saved_element'
     _description = 'A record a user can save as their own'
-
-    def _take_over(self, record):
-        """Hold what *record*, of the same model, holds, and nothing else. A number *record* was not given stays not given, which Odoo would write as 0."""
-        fields = {name: field for name, field in self._fields.items() if field.store and not field.compute and name not in models.MAGIC_COLUMNS}
-        self.write({name: field.convert_to_write(record[name], record) for name, field in fields.items()})
-        store_as_given(self, dict.fromkeys(unset_fields(record)))
 
     def unlink(self):
         """Delete these elements with the records made for them (``ModelShare.hold``), all of it or nothing: a part left behind would have lost its sharing entry."""

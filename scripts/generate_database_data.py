@@ -118,7 +118,7 @@ def _software_role_ref(data: Dict[str, Any]) -> str:
 def generate_software_data_xml(yaml_files: List[Path], output_file: Path):
     """Generate XML data for software packages and requirements.
 
-    This ingests tvbo/database/software/*.yaml entries into:
+    This ingests tvbo/explore/database/software/*.yaml entries into:
     - tvbo.software_package (identity metadata)
     - tvbo.software_requirement (versioned requirements)
     - one aggregate tvbo.software_environment containing all requirements
@@ -234,7 +234,7 @@ def generate_software_data_xml(yaml_files: List[Path], output_file: Path):
         lines.append('        <record id="software_environment_tvbo_catalog" model="tvbo.software_environment">')
         lines.append('            <field name="name">TVBO Software Catalog</field>')
         lines.append('            <field name="label">TVBO Software Catalog</field>')
-        lines.append('            <field name="description">Auto-generated environment aggregating software requirements from tvbo/database/software.</field>')
+        lines.append('            <field name="description">Auto-generated environment aggregating software requirements from tvbo/explore/database/software.</field>')
         lines.append(f'            <field name="requirements" eval="[(6, 0, [{refs}])]"/>')
         lines.append('        </record>')
         lines.append('')

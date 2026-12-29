@@ -31,7 +31,7 @@ import yaml
 
 REPO = Path(__file__).resolve().parent.parent
 TVBO = Path(os.environ.get("TVBO_SRC", "~/tools/tvbo")).expanduser()
-DB = TVBO / "tvbo/database"
+DB = TVBO / "tvbo/explore/database"
 FSAVG_LABEL = Path(os.environ.get("TVBASE_SRC", "~/tools/tvbase-python")).expanduser() \
     / "tvbase/atlases/fsaverage/label"
 FS_RES = "fsaverage5"  # resolved by path; nilearn's fetch API is broken on this venv
@@ -65,7 +65,7 @@ BACKENDS = [
 
 def load_experiment():
     """Copy the spec into the tvbo database so its relative bids_dir resolves."""
-    from tvbo.classes.experiment import SimulationExperiment
+    from tvbo import SimulationExperiment
 
     staged = DB / "experiments/_landing.yaml"
     shutil.copyfile(SPEC, staged)
@@ -297,7 +297,7 @@ def bake_code(exp):
     prefix = exp.get_experiment_file_prefix()
     for key, label, lang in BACKENDS:
         try:
-            src = exp.render_code(format=key)
+            src = exp.render(key)
             src = src if isinstance(src, str) else str(src)
             lines = [elide_arrays(l) for l in re.sub(r"\n{3,}", "\n\n", src).strip("\n").split("\n")]
         except Exception as ex:

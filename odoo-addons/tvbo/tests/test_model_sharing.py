@@ -15,9 +15,9 @@ from odoo.service.model import call_kw
 from odoo.tests.common import TransactionCase, new_test_user
 from odoo.tools import mute_logger
 
-from ..models import ingest, model_sharing
+from ..models import ingest
 from ..models import pydantic_loader
-from tvbo_ui.guard import TVBO, own_code
+from tvbo_ui.guard import DATABASE, own_code
 
 
 class TestModelSharing(TransactionCase):
@@ -143,7 +143,7 @@ class TestModelSharing(TransactionCase):
             ({'data_file': '~/connectome.h5'}, 'data_file'),
         ):
             self.assertEqual(own_code(held), place)
-        curated = {'bids_dir': str(TVBO / 'database' / 'networks' / 'bids' / 'dk_average'), 'data_file': 'connectome.h5', 'parameters': {'q': {'source': 'tvbo:networks/dk_average'}}}
+        curated = {'bids_dir': str(DATABASE / 'networks' / 'bids' / 'dk_average'), 'data_file': 'connectome.h5', 'parameters': {'q': {'source': 'tvbo:networks/dk_average'}}}
         self.assertIsNone(own_code(curated))
 
     @mute_logger('odoo.addons.base.models.ir_model', 'odoo.addons.base.models.ir_rule')

@@ -54,7 +54,7 @@ deploy-job:
     - |
         set +e
         echo "Waiting for rollout to complete..."
-        kubectl rollout status deployment/tvbo-odoo -n kube-system --timeout=300s
+        kubectl rollout status deployment/tvbo-odoo -n kube-system --timeout=900s
         ROLLOUT_RC=$?
         echo "Rollout exit code: $ROLLOUT_RC"
 

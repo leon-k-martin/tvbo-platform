@@ -1,11 +1,6 @@
 """LinkML -> Odoo model generator.
 
-A thin :class:`~linkml.generators.oocodegen.OOCodeGenerator` subclass that emits
-``odoo-addons/tvbo/models/schema_models.py`` directly from the TVBO LinkML
-schema. By using LinkML's ``SchemaView`` (induced slots, ranges, enums,
-inheritance, aliases) instead of hand-rolled YAML walking, the generated Odoo
-field names and types match ``tvbo.datamodel.pydantic`` *exactly* — there is no
-divergence to bridge.
+A thin :class:`~linkml.generators.oocodegen.OOCodeGenerator` subclass that emits ``odoo-addons/tvbo/models/schema_models.py`` directly from the TVBO LinkML schema. By using LinkML's ``SchemaView`` (induced slots, ranges, enums, inheritance, aliases) instead of hand-rolled YAML walking, the generated Odoo field names and types match ``tvbo.specify.datamodel.pydantic`` *exactly* — there is no divergence to bridge.
 
 Design choices (see platform todo.md / the discussion that produced this):
 

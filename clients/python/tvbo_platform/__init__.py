@@ -73,7 +73,7 @@ class TVBOPlatform:
 
     def load_model(self, model_id: int):
         """Parse the model into a tvbo ``Dynamics`` object (needs tvbo installed)."""
-        from tvbo.classes.dynamics import Dynamics
+        from tvbo import Dynamics
 
         return Dynamics.from_string(self.get_model_yaml(model_id))
 
@@ -98,7 +98,7 @@ class TVBOPlatform:
 
     def load_experiment(self, experiment_id: int):
         """Parse into a tvbo ``SimulationExperiment`` (needs tvbo installed)."""
-        from tvbo.classes.experiment import SimulationExperiment
+        from tvbo import SimulationExperiment
 
         return SimulationExperiment.from_string(self.get_experiment_yaml(experiment_id))
 

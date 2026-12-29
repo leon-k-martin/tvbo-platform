@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """
-Pre-render markdown reports for the KG browser.
+Write the Markdown reports and coupling drawings the Knowledge Graph shows for the curated records of the installed tvbo.
 
-Generates .md report files and plot thumbnails from the tvbo database YAML files.
-Supports: models (dynamics), coupling functions, integrators, observation models.
+The image build runs this, so the reports always match the tvbo in the image; they are not kept in the repository. ``ADDONS_DIR`` names the folder that holds the addon where it is not this repository's.
 
 Output:
     odoo-addons/tvbo/static/src/reports/{category}/Name.md
@@ -22,27 +21,15 @@ import os
 import re
 import sys
 
+import tvbo
 import yaml
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PLATFORM_ROOT = os.path.dirname(SCRIPT_DIR)
-ADDON_DIR = os.path.join(PLATFORM_ROOT, "odoo-addons", "tvbo")
+ADDON_DIR = os.path.join(os.environ.get("ADDONS_DIR", os.path.join(PLATFORM_ROOT, "odoo-addons")), "tvbo")
 REPORTS_DIR = os.path.join(ADDON_DIR, "static", "src", "reports")
 
-# Resolve tvbo database location
-DEFAULT_DB = None
-_candidates = ["/tmp/tvbo/database"]
-for _c in _candidates:
-    if os.path.isdir(_c):
-        DEFAULT_DB = _c
-        break
-
-if DEFAULT_DB is None:
-    try:
-        import tvbo
-        DEFAULT_DB = str(tvbo.database_path)
-    except (ImportError, AttributeError):
-        DEFAULT_DB = os.path.join(os.path.expanduser("~"), "tools", "tvbo", "tvbo", "database")
+DEFAULT_DB = str(tvbo.database_path)
 
 
 def _canon(s: str) -> str:
@@ -59,7 +46,7 @@ def _ensure_dir(path: str):
 
 
 def render_model_reports(db_root: str, force: bool = False, name_filter: str | None = None):
-    """Generate markdown reports for all models using Dynamics.generate_report()."""
+    """Generate markdown reports for all models using Dynamics.report()."""
     from tvbo import Dynamics
 
     model_dir = os.path.join(db_root, "models")
@@ -89,7 +76,7 @@ def render_model_reports(db_root: str, force: bool = False, name_filter: str | N
 
         try:
             model = Dynamics.from_file(path)
-            report_md = model.generate_report()
+            report_md = model.report()
             if report_md:
                 with open(out_path, "w", encoding="utf-8") as f:
                     f.write(str(report_md))
@@ -297,18 +284,14 @@ def _coupling_plot(raw: dict, out_path: str):
                 ax.plot(x_vals, y, color=cmap(norm(w)), linewidth=2, alpha=0.85)
     else:
         pre_num = pre_expr.subs(param_subs)
-        if x_i in pre_num.free_symbols:
-            pre_num = pre_num.subs(x_i, 0)
-
-        free = pre_num.free_symbols
-        if len(free) >= 1:
-            var = x_j if x_j in free else list(free)[0]
-            fn = lambdify(var, pre_num, "numpy")
+        free = sorted(pre_num.free_symbols - {x_i}, key=lambda symbol: (symbol != x_j, str(symbol)))
+        if free:
+            fn = lambdify(free[0], pre_num.subs(dict.fromkeys([x_i, *free[1:]], 0)), "numpy")
             for w in amplitudes:
                 y = w * fn(x_vals)
                 ax.plot(x_vals, y, color=cmap(norm(w)), linewidth=2, alpha=0.85)
         else:
-            val = float(pre_num)
+            val = float(pre_num.subs(x_i, 0))
             for w in amplitudes:
                 ax.axhline(w * val, color=cmap(norm(w)), linewidth=2, alpha=0.85)
 

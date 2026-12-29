@@ -22,7 +22,7 @@ Usage:
     python scripts/render_thumbnails.py --only models --name JansenRit
 
     # Use custom tvbo database path
-    python scripts/render_thumbnails.py --database /path/to/tvbo/database
+    python scripts/render_thumbnails.py --database /path/to/tvbo/explore/database
 """
 
 import argparse
@@ -49,7 +49,7 @@ STATIC_IMG = os.path.join(ADDON_DIR, "static", "src", "img", "thumbnails")
 # then resolve from the tvbo package install if available
 DEFAULT_DB = None
 _candidates = [
-    "/tmp/tvbo/database",  # docker-compose mount
+    "/tmp/tvbo/explore/database",  # docker-compose mount
 ]
 for _c in _candidates:
     if os.path.isdir(_c):
@@ -144,7 +144,7 @@ def render_network_thumbnail(yaml_path: str, out_path: str) -> bool:
     Falls back to a plain weight-matrix heatmap if plot_overview is
     unavailable or fails (e.g. missing edge matrices).
     """
-    from tvbo.data.network_io import load_network
+    from tvbo.specify.sources.network_io import load_network
 
     net = load_network(yaml_path)
 

@@ -4,16 +4,20 @@
 Run as the module's ``post_init_hook``. There is a single path from the canonical
 data to the platform database:
 
-    tvbo/database/<category>/*.yaml
-        -> tvbo.data.registry (enumerate/resolve)
-        -> tvbo.utils.yaml_loader (validate against tvbo's Pydantic models)
+    tvbo/explore/database/<category>/*.yaml
+        -> tvbo.explore.database (enumerate/resolve)
+        -> tvbo.specify.sources.yaml_loader (validate against tvbo's Pydantic models)
         -> recursive Odoo create()
+
+It runs on every deploy: a record whose ground truth changed is replaced under its id, and one that tvbo no longer has is deleted (:func:`seed_database`).
 
 Because the Odoo models are generated from the same LinkML schema (alias-aware), the validated pydantic field names line up 1:1 with the Odoo fields — the only remapping needed is the generator's ``RENAMED_SLOTS`` for slots named after Odoo's record API (e.g. id->record_id, env->record_env). Enums are seeded from the generated pydantic Enum classes so the values stored in lookup models are exactly the values the data uses.
 """
 import collections
 import enum as _enum
 import functools
+import hashlib
+import importlib.util
 import json
 import logging
 import math
@@ -33,7 +37,11 @@ SCHEMA_MODELS = frozenset(cls._name for cls in vars(schema_models).values() if i
 _logger = logging.getLogger(__name__)
 
 _INGEST_MODULE = "__tvbo_ingest__"
-"""Synthetic module namespace for the external IDs that make ingestion idempotent. Each ingested ground-truth record gets an ir.model.data row keyed by its category and its :func:`_entries` key here, so a re-run skips what already exists, the field-agnostic equivalent of Odoo's own data-file idempotency. It is not a real addon, so it never enters the module graph and `-u tvbo`'s orphan cleanup never prunes these rows."""
+"""Synthetic module namespace for the external IDs that make ingestion idempotent. Each ingested ground-truth record gets an ir.model.data row keyed by its category and its :func:`_entries` key here, so a re-run finds what already exists, the field-agnostic equivalent of Odoo's own data-file idempotency. It is not a real addon, so it never enters the module graph and `-u tvbo`'s orphan cleanup never prunes these rows."""
+
+
+_STORED = "tvbo.ground_truth"
+"""The setting that tells the next seed what this one stored: under ``digests`` the digest of the ground truth of each curated record by its external-id name, and under ``former`` the rows of replaced or dropped records that a record still links, as ``[model, id]``."""
 
 
 def _xmlid(category, name):
@@ -58,7 +66,7 @@ def _entries(registry, category):
 @functools.cache
 def record_iris():
     """Each ingested record's external-id name mapped to its TVB-O IRI path (``models/JansenRit``), the page ``https://w3id.org/tvbo/<path>`` resolves to, built once per process from tvbo's own ``registry.record_iri``; the ground truth does not change while the server runs."""
-    from tvbo.data import registry
+    from tvbo.explore import database as registry
     return {_xmlid(category, key): registry.record_iri(registry.database_dir(category).name, path).removeprefix("tvbo:")
             for _, category in _INGEST for key, path in _entries(registry, category)}
 
@@ -173,6 +181,19 @@ def _json_zeros(record, values):
     return {name: json.dumps(value) for name, value in values.items() if record._fields[name].type == "json" and isinstance(value, (int, float)) and not value}
 
 
+def take_over(target, source):
+    """Make *target* hold what *source*, a record of the same model, holds, and nothing else. A number *source* was not given stays not given, and a JSON zero stays a zero."""
+    fields = {name: field for name, field in target._fields.items() if field.store and not field.compute and name not in models.MAGIC_COLUMNS}
+    values = {name: field.convert_to_write(source[name], source) for name, field in fields.items()}
+    unset = dict.fromkeys(unset_fields(source))
+    target.write(values)
+    store_as_given(target, {name: value for name, value in _json_zeros(target, values).items() if name not in unset} | unset)
+
+
+FORMER = "former"
+"""The key of a `_create_record` cache with the ids, by model name, of the rows a name must not link: those of records being replaced."""
+OWN, AWAITED = "own", "awaited"
+"""The keys of a `_create_record` cache with the ``(model, name)`` of what the record itself defines, which a name in it means before anything else, and of those a name was read for before their definition: their row holds only the name until then."""
 MADE = "made"
 """The key of a `_create_record` cache under which a caller that sets it to a list gets every record made."""
 
@@ -209,9 +230,12 @@ def _resolve_one(env, comodel, value, cache):
         if cache_key in cache:
             return cache[cache_key]
         named = ["|", ("name", "=", key), ("technical_name", "=", key)] if "technical_name" in Model._fields else [("name", "=", key)]
-        rec = Model.search(named + _linkable(env, comodel), limit=1)
+        own = cache_key in cache[OWN]
+        rec = Model if own else Model.search([*named, *_linkable(env, comodel), ("id", "not in", cache.get(FORMER, {}).get(comodel, []))], limit=1)
         if not rec and "name" in Model._fields:
             rec = _made(cache, Model.create({"name": key}))
+            if own:
+                cache[AWAITED].add(cache_key)
         rid = rec.id if rec else None
         cache[cache_key] = rid
         return rid
@@ -237,7 +261,7 @@ def _resolve_many(env, comodel, value, cache):
 
 
 def _natural_key(Model, data):
-    """Return ``(odoo_field, value)`` identifying this record for idempotency, or ``(None, None)``. Prefers the schema id (stored under its ``RENAMED_SLOTS`` field), then name, then label — whichever the model actually has and the data provides. Lets the seed run on every deploy as a gap-filling migration (skip what already exists) instead of a one-shot that needs an empty DB / RESET_DB."""
+    """Return ``(odoo_field, value)`` identifying this record for idempotency, or ``(None, None)``. Prefers the schema id (stored under its ``RENAMED_SLOTS`` field), then name, then label — whichever the model actually has and the data provides. It finds a row an older seed made without a marker."""
     for schema_key in ("id", "name", "label"):
         odoo_field = RENAMED_SLOTS.get(schema_key, schema_key)
         if odoo_field in Model._fields and data.get(schema_key) not in (None, ""):
@@ -245,65 +269,85 @@ def _natural_key(Model, data):
     return None, None
 
 
-def _unmarked_row(env, Model, data):
-    """The row the seed made for *data* before markers existed, to adopt instead of making a twin. None unless exactly one unmarked row made by the superuser has its natural key: keys repeat (twenty atlases are named Schaefer2018), and a row a user made stays theirs."""
+def _unmarked_row(env, Model, data, former=()):
+    """The row the seed made for *data* without a marker, to adopt instead of making a twin: one from before markers existed, or one that holds nothing but the name another record gave. None unless exactly one unmarked row made by the superuser, outside *former*, has its natural key: keys repeat (twenty atlases are named Schaefer2018), a row a user made stays theirs, and one with content that a record links is a part of that record."""
     field, value = _natural_key(Model, data)
     if not field:
         return None
-    prior = Model.search([(field, "=", value), ("create_uid", "=", SUPERUSER_ID)], limit=2)
-    return prior if len(prior) == 1 and not markers(env, Model._name, prior.ids) else None
+    prior = Model.search([(field, "=", value), ("create_uid", "=", SUPERUSER_ID)]).filtered(lambda row: (row._name, row.id) not in former)
+    if len(prior) != 1 or markers(env, Model._name, prior.ids):
+        return None
+    holds_more = any(prior[name] for name, held in prior._fields.items() if held.store and name != field and name not in models.MAGIC_COLUMNS)
+    return None if holds_more and _linked(env, prior._name, prior.ids) else prior
+
+
+def _defined(env, model_name, data):
+    """The ``(model, name)`` of every named record that *data*, a schema-shaped dict of *model_name*, holds within it."""
+    for key, value in data.items():
+        field = env[model_name]._fields.get(RENAMED_SLOTS.get(key, key))
+        if field and field.relational:
+            for item in [value] if field.type == "many2one" else _items(value):
+                if isinstance(item, dict):
+                    yield field.comodel_name, item.get("name")
+                    yield from _defined(env, field.comodel_name, item)
 
 
 def _create_record(env, model_name, data, cache):
-    """Recursively create an Odoo record from a schema-shaped dict; return id."""
+    """Create an Odoo record from a schema-shaped dict, with the records it holds, and return its id. *cache* serves one record: it is empty, or tells what to collect (``MADE``) and what to avoid (``FORMER``)."""
     if model_name not in env:
         return None
+    if OWN not in cache:
+        cache.update({OWN: set(_defined(env, model_name, data)), AWAITED: set()})
     Model = env[model_name].sudo()
     fields = Model._fields
     vals = {}
-    for key, value in (data or {}).items():
+    for key, value in data.items():
         if value is None:
             continue
         fname = RENAMED_SLOTS.get(key, key)
         f = fields.get(fname)
         if f is None:
             continue  # field not on this model (e.g. schema extra) -> skip
+        t = f.type
         try:
-            # Per-field savepoint: a field whose value triggers a DB error (a bad
-            # nested create, a non-castable value) must NOT abort the surrounding
-            # transaction and cascade InFailedSqlTransaction onto every following
-            # field/record. The savepoint rolls that one field back to a clean
-            # cursor; we skip it and keep the rest of the record.
-            with env.cr.savepoint():
-                t = f.type
-                if t in ("char", "text", "html"):
-                    vals[fname] = _to_text(value)
-                elif t == "integer":
-                    vals[fname] = int(value)
-                elif t == "float":
-                    vals[fname] = float(value)
-                elif t == "boolean":
-                    vals[fname] = bool(value)
-                elif t in ("date", "datetime"):
-                    vals[fname] = value
-                elif t == "selection":
-                    vals[fname] = value if isinstance(value, str) else str(value)
-                elif t == "json":
-                    vals[fname] = _json_safe(value)
-                elif t == "many2one":
-                    rid = _resolve_one(env, f.comodel_name, value, cache)
-                    if rid:
-                        vals[fname] = rid
-                elif t in ("many2many", "one2many"):
-                    ids = _resolve_many(env, f.comodel_name, value, cache)
-                    if ids:
+            if t in ("char", "text", "html"):
+                vals[fname] = _to_text(value)
+            elif t == "integer":
+                vals[fname] = int(value)
+            elif t == "float":
+                vals[fname] = float(value)
+            elif t == "boolean":
+                vals[fname] = bool(value)
+            elif t in ("date", "datetime"):
+                vals[fname] = value
+            elif t == "selection":
+                vals[fname] = value if isinstance(value, str) else str(value)
+            elif t == "json":
+                vals[fname] = _json_safe(value)
+            elif t in ("many2one", "many2many"):
+                # A linked record the database refuses costs this one field, not the transaction.
+                with env.cr.savepoint():
+                    if t == "many2one":
+                        if rid := _resolve_one(env, f.comodel_name, value, cache):
+                            vals[fname] = rid
+                    elif ids := _resolve_many(env, f.comodel_name, value, cache):
                         vals[fname] = [(6, 0, ids)]
         except Exception as exc:  # noqa: BLE001
-            # Degrade gracefully: skip the problematic field, keep the record.
             vals.pop(fname, None)
             _logger.warning("tvbo ingest: %s.%s skipped (%s)", model_name, fname, exc)
     record = _made(cache, Model.create(vals))
     store_as_given(record, _json_zeros(record, vals))
+    key = (model_name, data.get("name"))
+    if key in cache[AWAITED]:
+        cache[AWAITED].remove(key)
+        awaiting = Model.browse(cache[key])
+        take_over(awaiting, record)
+        if MADE in cache:
+            cache[MADE].remove(record)
+        record.unlink()
+        return awaiting.id
+    if key in cache[OWN]:
+        cache.setdefault(key, record.id)
     return record.id
 
 
@@ -337,75 +381,9 @@ def _seed_enums(env, datamodel):
 
 def _ground_truth(path, pyd_cls_name):
     """The ground-truth file at *path* as a plain dict, loaded strictly by tvbo itself: schema and data ship in the same tvbo release, so a field the schema lacks is a tvbo bug, which fails that record into the audit log (and ``scripts/schema_drift.py`` names it)."""
-    from tvbo.datamodel import pydantic as datamodel
-    from tvbo.utils import yaml_loader
+    from tvbo.specify.datamodel import pydantic as datamodel
+    from tvbo.specify.sources import yaml_loader
     return yaml_loader.load(path, getattr(datamodel, pyd_cls_name)).model_dump(mode="python", by_alias=True, exclude_none=True)
-
-
-def _refill_axis_parameters(env, registry):
-    """Refill the empty ``parameter`` of exploration axes on ingested experiments from ground truth, matching each exploration by name and its axes by order; an exploration whose axis count no longer matches is logged and left alone. The seed skips experiments it already has, so this is what repairs an ingested axis whose value was lost."""
-    refilled = 0
-    for name, path in _entries(registry, "SimulationExperiment"):
-        experiment = env.ref(f"{_INGEST_MODULE}.{_xmlid('SimulationExperiment', name)}", raise_if_not_found=False) or env["tvbo.simulation_experiment"]
-        broken = experiment.sudo().explorations.filtered(lambda exploration: not all(exploration.space.mapped("parameter")))
-        if not broken:
-            continue
-        try:
-            data = _ground_truth(str(path), "SimulationExperiment")
-        except Exception as exc:  # noqa: BLE001
-            _audit(f"SimulationExperiment/{name}: axis refill FAILED: {type(exc).__name__}: {exc}")
-            continue
-        truth = {exploration.get("name"): _items(exploration.get("space")) for exploration in _items(data.get("explorations"))}
-        for exploration in broken:
-            axes = exploration.space.sorted("id")
-            items = truth.get(exploration.name, [])
-            if len(items) != len(axes):
-                _audit(f"SimulationExperiment/{name}: exploration {exploration.name} has {len(axes)} axes, ground truth {len(items)}; left as is")
-                continue
-            for axis, item in zip(axes, items):
-                if not axis.parameter and item.get("parameter"):
-                    axis.parameter = item["parameter"]
-                    refilled += 1
-    _audit(f"exploration axes: {refilled} empty parameter(s) refilled from ground truth")
-
-
-def _refill_zeros(env, registry):
-    """Give the ingested records the zeros their ground truth has and an older seed lost in JSON fields. It reads every ground-truth file, so it runs until it went through once without a failure."""
-    settings = env["ir.config_parameter"].sudo()
-    if settings.get_param("tvbo.zeros_refilled"):
-        return
-    refilled, failed = 0, False
-
-    def fill(record, data):
-        nonlocal refilled
-        values = {RENAMED_SLOTS.get(key, key): value for key, value in data.items() if value is not None and RENAMED_SLOTS.get(key, key) in record._fields}
-        lost = {name: value for name, value in _json_zeros(record, values).items() if record[name] is False}
-        store_as_given(record, lost)
-        refilled += len(lost)
-        for name, value in values.items():
-            field = record._fields[name]
-            if field.type == "many2one" and isinstance(value, dict) and record[name]:
-                fill(record[name], value)
-            elif field.type in ("one2many", "many2many") and "name" in env[field.comodel_name]._fields:
-                held = {child.name: child for child in record[name]}
-                for item in _items(value):
-                    if isinstance(item, dict) and item.get("name") in held:
-                        fill(held[item["name"]], item)
-
-    for cls, _category in _INGEST:
-        for name, path in _entries(registry, cls):
-            record = env.ref(f"{_INGEST_MODULE}.{_xmlid(cls, name)}", raise_if_not_found=False)
-            if not record:
-                continue
-            try:
-                with env.cr.savepoint():
-                    fill(record.sudo(), _ground_truth(str(path), cls))
-            except Exception as exc:  # noqa: BLE001
-                failed = True
-                _audit(f"{cls}/{name}: refill of zeros FAILED: {type(exc).__name__}: {exc}")
-    if not failed:
-        settings.set_param("tvbo.zeros_refilled", "1")
-    _audit(f"zeros: {refilled} refilled from ground truth")
 
 
 def study_details(citekey):
@@ -429,79 +407,160 @@ def _close_backend(env):
     env["ir.model.access"].sudo().search([("model_id.model", "in", list(SCHEMA_MODELS)), ("group_id", "!=", env.ref("base.group_system").id)]).unlink()
 
 
+def _parts(records, kept):
+    """The rows of the schema's models that *records*, made by the seed, reach through their links and that the seed made for them, as ``(model, id)``. Left out are *kept*, the rows with an external id, and the lookup rows of enums, which stand for themselves."""
+    reached, level = set(), [records]
+    while level:
+        linked = [row[name] for rows in level for row in rows for name, field in row._fields.items() if field.store and field.relational and field.comodel_name in SCHEMA_MODELS]
+        level = []
+        for rows in linked:
+            if "technical_name" not in rows._fields:
+                rows = rows.filtered(lambda row: (row._name, row.id) not in reached and (row._name, row.id) not in kept and row.create_uid.id == SUPERUSER_ID)
+                reached.update((row._name, row.id) for row in rows)
+                level.append(rows)
+    return reached
+
+
+def _linked(env, model_name, ids):
+    """Those of *ids*, of *model_name*, that a stored link of any record names."""
+    found = set()
+    for model in env.registry.values():
+        for field in model._fields.values() if model._auto and not model._abstract else ():
+            if field.store and field.relational and field.comodel_name == model_name:
+                table, column = (field.relation, field.column2) if field.type == "many2many" else (model._table, field.name)
+                env.cr.execute(SQL("SELECT DISTINCT %s FROM %s WHERE %s = ANY(%s)", SQL.identifier(column), SQL.identifier(table), SQL.identifier(column), list(ids)))
+                found.update(row[0] for row in env.cr.fetchall())
+    return found
+
+
+def _by_model(rows):
+    """The ids of *rows*, ``(model, id)``, by model name."""
+    ids = collections.defaultdict(set)
+    for model_name, row_id in rows:
+        ids[model_name].add(row_id)
+    return ids
+
+
+def _delete_unlinked(env, rows):
+    """Delete those of *rows*, ``(model, id)``, that no record links, again until each one left is linked, and return the ones left. A row a user's record links stays."""
+    left, deleted = {model_name: ids for model_name, ids in _by_model(rows).items() if model_name in env}, True
+    while deleted:
+        deleted = False
+        for model_name, ids in left.items():
+            env.flush_all()
+            if unlinked := ids - _linked(env, model_name, ids):
+                env[model_name].sudo().browse(unlinked).exists().unlink()
+                ids -= unlinked
+                deleted = True
+    return {(model_name, row_id) for model_name, ids in left.items() for row_id in ids}
+
+
+def _readdress_code(env):
+    """Give each function or class of tvbo that a record names by a module tvbo no longer has the one module under which the curated records name it, so that what a user saved before a release moved it can still be written as code."""
+    @functools.cache
+    def found(module):
+        try:
+            return importlib.util.find_spec(module) is not None
+        except ImportError:
+            return False
+
+    for model_name in ("tvbo.callable", "tvbo.class_reference"):
+        rows = env[model_name].sudo().search([("module", "=like", "tvbo.%")])
+        lost = rows.filtered(lambda row: not found(row.module))
+        modules = collections.defaultdict(set)
+        for row in (rows - lost).filtered(lambda row: row.create_uid.id == SUPERUSER_ID):
+            modules[row.name].add(row.module)
+        for row in lost.filtered(lambda row: len(modules[row.name]) == 1):
+            [row.module] = modules[row.name]
+
+
+def _digest(value):
+    return hashlib.sha256(json.dumps(value, default=str).encode()).hexdigest()
+
+
+def _seed_records(env, registry):
+    """Make each curated record that is missing, replace under its id each one whose ground truth or whose schema is not what the last seed stored, and delete those tvbo no longer has, with the parts nothing links any more. What changed is collected before anything is made, so that a name in a new record cannot link a part of a replaced one."""
+    settings, IMD = env["ir.config_parameter"].sudo(), env["ir.model.data"].sudo()
+    stored = json.loads(settings.get_param(_STORED, "{}"))
+    digests, former = stored.get("digests", {}), {tuple(row) for row in stored.get("former", [])}
+    schema = _digest([(name, field.name, field.type, field.comodel_name) for name in sorted(SCHEMA_MODELS) for field in env[name]._fields.values()])
+    kept = {(marker.model, marker.res_id) for marker in IMD.search([("model", "in", list(SCHEMA_MODELS))])}
+    changed, counts = [], collections.Counter()
+    for cls, category in _INGEST:
+        model_name = "tvbo." + _camel_to_snake(cls)
+        try:
+            Model, entries = env[model_name].sudo(), _entries(registry, category)
+        except Exception as exc:  # noqa: BLE001
+            _audit(f"cannot list {category}: {exc}")
+            continue
+        marked = {marker.name: marker for marker in IMD.search([("module", "=", _INGEST_MODULE), ("model", "=", model_name)])}
+        for name, path in entries:
+            xmlid = _xmlid(category, name)
+            marker = marked.pop(xmlid, IMD)
+            row = Model.browse(marker.res_id).exists()
+            if marker and not row:  # deleted past the ORM, which would have deleted the marker too
+                marker.unlink()
+            try:
+                digest = _digest([schema, _ground_truth(str(path), cls)])
+            except Exception as exc:  # noqa: BLE001
+                digests.pop(xmlid, None)
+                _audit(f"{category}/{name} FAILED: {type(exc).__name__}: {exc}")
+                continue
+            if not row or digests.get(xmlid) != digest:
+                former |= _parts(row, kept)
+                changed.append((cls, name, path, xmlid, row, digest))
+        for marker in marked.values() if entries else ():
+            former |= {(model_name, marker.res_id), *_parts(Model.browse(marker.res_id).exists(), kept)}
+            digests.pop(marker.name, None)
+            _audit(f"{category}/{marker.name}: no longer in tvbo, deleted unless a record links it")
+
+    avoided = _by_model(former)
+    for cls, name, path, xmlid, row, digest in changed:
+        Model = env["tvbo." + _camel_to_snake(cls)].sudo()
+        try:
+            # A database error rolls back this record alone.
+            with env.cr.savepoint():
+                data, marked = _ground_truth(str(path), cls), bool(row)
+                row = row or _unmarked_row(env, Model, data, former) or Model
+                made = Model.browse(_create_record(env, Model._name, data, {FORMER: avoided}))
+                if row:
+                    former |= set() if marked else _parts(row, kept)
+                    take_over(row, made)
+                    made.unlink()
+                if not marked:
+                    IMD.create({"module": _INGEST_MODULE, "name": xmlid, "model": Model._name, "res_id": (row or made).id, "noupdate": True})
+            digests[xmlid] = digest
+            counts[cls, "replaced" if row else "created"] += 1
+        except Exception as exc:  # noqa: BLE001
+            digests.pop(xmlid, None)
+            _audit(f"{cls}/{name} FAILED: {type(exc).__name__}: {exc}")
+    _audit(f"records: {', '.join(f'{count} {cls} {what}' for (cls, what), count in counts.items()) or 'none changed'}")
+    try:
+        with env.cr.savepoint():
+            left = _delete_unlinked(env, former)
+        _audit(f"{len(former) - len(left)} rows of replaced and dropped records deleted, {len(left)} still linked")
+        former = left
+    except Exception as exc:  # noqa: BLE001
+        _audit(f"rows of replaced and dropped records stay until the next seed: {type(exc).__name__}: {exc}")
+    settings.set_param(_STORED, json.dumps({"digests": digests, "former": sorted(former)}))
+
+
 def seed_database(env):
-    """Post-install entry point: seed enums + building blocks from ground truth."""
-    from tvbo.data import registry
-    from tvbo.datamodel import pydantic as datamodel
+    """Bring the platform to the ground truth of the installed tvbo: the enums, the curated records (:func:`_seed_records`) and the details of studies. In what users saved it changes only what cannot be read otherwise: the empty details of a study, and the module of a function that tvbo moved."""
+    from tvbo.explore import database as registry
+    from tvbo.specify.datamodel import pydantic as datamodel
 
     _close_backend(env)
     env["tvbo.model_share"].repair()
     _seed_enums(env, datamodel)
     _audit("enums seeded")
-
-    cache = {}
-    total = 0
-    for pyd_cls_name, category in _INGEST:
-        model_name = "tvbo." + _camel_to_snake(pyd_cls_name)
-        if model_name not in env:
-            _audit(f"no Odoo model {model_name}; skipping")
-            continue
-        try:
-            entries = _entries(registry, category)
-        except Exception as exc:  # noqa: BLE001
-            _audit(f"cannot list {category}: {exc}")
-            continue
-        IMD = env["ir.model.data"].sudo()
-        Model = env[model_name].sudo()
-        ok = 0
-        skipped = 0
-        for name, path in entries:
-            try:
-                xmlid = _xmlid(category, name)
-                # Savepoint per record: a DB-level error rolls back just this
-                # record instead of aborting the whole install transaction.
-                with env.cr.savepoint():
-                    # Idempotent via an external id: if this (category, name) was
-                    # already ingested AND its row still exists, skip it. Lets the
-                    # seed run on every deploy as a gap-filling migration — no
-                    # duplicates, no RESET_DB — and works for models with no natural
-                    # key field (integrator, study). A marker whose row was deleted
-                    # out from under it (e.g. an FK cascade bypassing the ORM, which
-                    # would skip Odoo's own ir.model.data cleanup) is stale: drop it
-                    # and re-create, so a dangling marker can never become a
-                    # permanent gap in the KG.
-                    marker = IMD.search([("module", "=", _INGEST_MODULE),
-                                         ("name", "=", xmlid)], limit=1)
-                    if marker:
-                        if Model.browse(marker.res_id).exists():
-                            skipped += 1
-                            continue
-                        marker.unlink()
-                    data = _ground_truth(str(path), pyd_cls_name)
-                    prior = _unmarked_row(env, Model, data)
-                    if prior:
-                        rec_id = prior.id
-                        skipped += 1
-                    else:
-                        rec_id = _create_record(env, model_name, data, cache)
-                        if rec_id:
-                            ok += 1
-                    if rec_id:
-                        IMD.create({
-                            "module": _INGEST_MODULE, "name": xmlid,
-                            "model": model_name, "res_id": rec_id, "noupdate": True,
-                        })
-            except Exception as exc:  # noqa: BLE001
-                _audit(f"{category}/{name} FAILED: {type(exc).__name__}: {exc}")
-        _audit(f"{model_name} -> {ok} created, {skipped} already present / {len(entries)} total")
-        total += ok
-    _refill_axis_parameters(env, registry)
-    _refill_zeros(env, registry)
+    _seed_records(env, registry)
     _refill_study_details(env)
+    _readdress_code(env)
     shares = env["tvbo.model_share"].sudo().search([])
     strays = {name: count for name in sorted(SCHEMA_MODELS) if (count := len(shares._stray_ids(name)))}
     _audit(f"records hidden because they have no sharing entry, the seed did not make them and no administrator added them to the library: {strays or 'none'}")
-    _audit(f"DONE: {total} building-block records created this run")
+    _audit("DONE")
     comp = kg_completeness(env)
     _audit("KG_COMPLETENESS: %s%s" % (
         comp["verdict"],
@@ -510,29 +569,24 @@ def seed_database(env):
 
 
 def kg_completeness(env):
-    """Per-category ground-truth coverage of the KG database side — the single
-    source of truth for /kg/health, the deploy banner (emit_kg_summary), and CI.
+    """Per-category ground-truth coverage of the KG database side — the single source of truth for /kg/health, the deploy banner (emit_kg_summary), and CI.
 
-    expected = ground-truth entries the registry enumerates for the category
-    (minus path exclusions); actual = number of ``__tvbo_ingest__`` external ids
-    for that model, i.e. top-level ingested records, so nested-created rows never
-    inflate it. Verdict: KG_EMPTY if Dynamics is empty (public KG would show only
-    the ontology), KG_DEGRADED if any category is below its ground-truth count,
-    else KG_OK. Never raises: returns KG_UNKNOWN if the ground truth is missing."""
+    expected = ground-truth entries the registry enumerates for the category (minus path exclusions); actual = those of them that are here as the installed tvbo has them, so a record that could not be made or replaced counts as missing, and nested or dropped ones do not count. Verdict: KG_EMPTY if Dynamics is empty (public KG would show only the ontology), KG_DEGRADED if any category is below its ground-truth count, else KG_OK. Never raises: returns KG_UNKNOWN if the ground truth is missing."""
     try:
-        from tvbo.data import registry
+        from tvbo.explore import database as registry
     except ImportError as exc:  # pragma: no cover
         return {"verdict": "KG_UNKNOWN", "categories": {}, "shortfalls": ["tvbo unavailable: %s" % exc]}
     IMD = env["ir.model.data"].sudo()
     cats, shortfalls = {}, []
+    digests = json.loads(env["ir.config_parameter"].sudo().get_param(_STORED, "{}")).get("digests", {})
     for pyd_cls_name, category in _INGEST:
         model_name = "tvbo." + _camel_to_snake(pyd_cls_name)
         try:
-            expected = len(_entries(registry, category))
+            names = {_xmlid(category, name) for name, _ in _entries(registry, category)}
+            expected = len(names)
         except Exception:  # noqa: BLE001
-            expected = None
-        actual = (IMD.search_count([("module", "=", _INGEST_MODULE), ("model", "=", model_name)])
-                  if model_name in env else 0)
+            names, expected = set(), None
+        actual = IMD.search_count([("module", "=", _INGEST_MODULE), ("model", "=", model_name), ("name", "in", list(names & digests.keys()))])
         ok = expected is not None and actual >= expected
         cats[category] = {"model": model_name, "expected": expected, "actual": actual, "ok": ok}
         if expected and actual < expected:
@@ -551,8 +605,8 @@ def registry_coverage():
 
     The software outage's second act was a category present in the ground-truth registry (``software/``) that ``_INGEST`` simply forgot to list, so 64 records never reached the KG. This catches that class of bug as a pure config check (no DB needed): every directory the registry exposes for enumeration must be ingested by some ``_INGEST`` entry. Alias categories that resolve to an already-ingested dir (``SimulationStudy``->studies, ``Palette``->themes) count as covered. Returns ``[]`` when fully covered."""
     try:
-        from tvbo.data import registry
-        cats = dict(registry._CATEGORIES)
+        from tvbo.explore import database as registry
+        cats = dict(registry.CATEGORIES)
     except Exception:  # noqa: BLE001
         return []
     ingested_dirs = {cats[c] for _, c in _INGEST if c in cats}

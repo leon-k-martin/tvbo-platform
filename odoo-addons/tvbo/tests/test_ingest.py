@@ -13,7 +13,9 @@ silently come back:
 
     odoo -u tvbo --test-enable --test-tags /tvbo --stop-after-init
 """
+import json
 from datetime import date
+from unittest.mock import patch
 
 from tvbo_ui import bibliography
 
@@ -169,27 +171,88 @@ class TestSeedIdempotency(TransactionCase):
         self.assertTrue(study.title.startswith('Electroencephalogram and visual evoked potential'))
         self.assertEqual((saved.year, saved.type), (1990, 'article'))
 
-    def test_reseed_refills_the_zeros_an_older_seed_lost(self):
-        from tvbo.data import registry
-        name, zero = next((name, item['name']) for name, path in ingest._entries(registry, 'Dynamics') for item in ingest._items(ingest._ground_truth(str(path), 'Dynamics').get('parameters')) if item.get('value') == 0)
-        parameter = self.env.ref(f"{ingest._INGEST_MODULE}.{_xmlid('Dynamics', name)}").parameters.filtered(lambda parameter: parameter.name == zero)
-        ingest.store_as_given(parameter, {'value': None})
-        self.assertIs(parameter.value, False)
-        self.env['ir.config_parameter'].set_param('tvbo.zeros_refilled', False)
-        ingest._refill_zeros(self.env, registry)
+    def _forget(self, *names):
+        """Make the seed take the ground truth of the records *names*, external-id names, for changed."""
+        settings = self.env['ir.config_parameter']
+        stored = json.loads(settings.get_param(ingest._STORED))
+        settings.set_param(ingest._STORED, json.dumps({**stored, 'digests': {name: digest for name, digest in stored['digests'].items() if name not in names}}))
+
+    def _curated(self, category, name):
+        return self.env.ref(f'{ingest._INGEST_MODULE}.{_xmlid(category, name)}')
+
+    def test_a_record_whose_ground_truth_changed_is_replaced_under_its_id(self):
+        """Its page and what links it stay, its former parts go, and one that a user's record links stays with that record."""
+        model = self._curated('Dynamics', 'JansenRit')
+        former = model.parameters
+        names, linked = former.mapped('name'), former[0]
+        model.write({'description': 'Outdated'})
+        theirs = self.env['tvbo.dynamics'].with_user(self.env.ref('base.user_admin')).sudo().create({'name': 'theirs', 'parameters': [(6, 0, linked.ids)]})
+        self._forget('dynamics_jansenrit')
+        ingest.seed_database(self.env)
+        self.assertEqual(self._curated('Dynamics', 'JansenRit'), model)
+        self.assertNotEqual(model.description, 'Outdated')
+        self.assertEqual(sorted(model.parameters.mapped('name')), sorted(names))
+        self.assertFalse(model.parameters & former)
+        self.assertEqual((former.exists(), theirs.parameters), (linked, linked))
+        theirs.unlink()
+        ingest.seed_database(self.env)
+        self.assertFalse(linked.exists(), 'a former part goes once the record that kept it is deleted')
+
+    def test_a_name_in_a_replaced_record_links_no_former_part(self):
+        experiment = self._curated('SimulationExperiment', 'RWW_BOLD_FC_Optimization')
+        kept = {(marker.model, marker.res_id) for marker in self.env['ir.model.data'].search([('model', 'in', list(ingest.SCHEMA_MODELS))])}
+        former = ingest._parts(experiment, kept)
+        self._forget('simulationexperiment_rww_bold_fc_optimization')
+        ingest.seed_database(self.env)
+        self.assertTrue(former)
+        self.assertFalse(former & ingest._parts(experiment, kept))
+
+    def test_a_name_means_what_the_record_itself_defines(self):
+        """Also where the definition comes after the name, and where another record defines the same name."""
+        self.env['tvbo.function'].create({'name': 'probe', 'description': 'of another record'})
+        made = {ingest.MADE: []}
+        record = ingest._create_record(self.env, 'tvbo.simulation_experiment', {'id': 4243, 'label': 'names', 'observations': {'o': {'name': 'o', 'pipeline': [{'name': 'call', 'function': 'probe'}]}}, 'functions': {'probe': {'name': 'probe', 'description': 'its own'}}}, made)
+        experiment = self.env['tvbo.simulation_experiment'].browse(record)
+        self.assertEqual(experiment.observations.pipeline.function, experiment.functions)
+        self.assertEqual(experiment.functions.description, 'its own')
+        self.assertEqual(len([row for row in made[ingest.MADE] if row._name == 'tvbo.function']), 1)
+
+    def test_a_record_that_cannot_be_replaced_is_reported_and_kept(self):
+        model = self._curated('Dynamics', 'JansenRit')
+        self._forget('dynamics_jansenrit')
+        with patch.object(ingest, 'take_over', side_effect=ValueError('refused')):
+            ingest.seed_database(self.env)
+        self.assertTrue(model.exists().parameters)
+        self.assertEqual(ingest.kg_completeness(self.env)['verdict'], 'KG_DEGRADED')
+        ingest.seed_database(self.env)
+        self.assertEqual(ingest.kg_completeness(self.env)['verdict'], 'KG_OK')
+
+    def test_a_record_whose_ground_truth_is_the_same_keeps_its_parts(self):
+        parts = self._curated('Dynamics', 'JansenRit').parameters
+        ingest.seed_database(self.env)
+        self.assertEqual(self._curated('Dynamics', 'JansenRit').parameters, parts)
+
+    def test_a_replaced_record_has_the_zeros_and_no_number_nobody_gave(self):
+        from tvbo.explore import database
+        name, zero = next((name, item['name']) for name, path in ingest._entries(database, 'Dynamics') for item in ingest._items(ingest._ground_truth(str(path), 'Dynamics').get('parameters')) if item.get('value') == 0)
+        self._forget(_xmlid('Dynamics', name))
+        ingest.seed_database(self.env)
+        parameter = self._curated('Dynamics', name).parameters.filtered(lambda parameter: parameter.name == zero)
         self.assertEqual((parameter.value, parameter.value is False), (0, False))
 
-    def test_reseed_refills_emptied_exploration_axis_parameters(self):
-        experiment = self.env.ref(f"{ingest._INGEST_MODULE}.{_xmlid('SimulationExperiment', 'RWW_BOLD_FC_Optimization')}")
-        axes = experiment.explorations.space.sorted('id')
-        expected = axes.mapped('parameter')
-        self.assertEqual(expected, ['ReducedWongWang.w', 'FastLinearCoupling.G'])
-        # The schema reconcile left the column nullable and empty; the ORM itself would refuse to empty a required field.
-        self.env.cr.execute("ALTER TABLE tvbo_exploration_axis ALTER COLUMN parameter DROP NOT NULL")
-        self.env.cr.execute("UPDATE tvbo_exploration_axis SET parameter = NULL WHERE id IN %s", [tuple(axes.ids)])
-        axes.invalidate_recordset(['parameter'])
+    def test_a_record_tvbo_no_longer_has_is_deleted_unless_a_record_links_it(self):
+        rows = self.env['tvbo.network'].create([{'label': 'dropped'}, {'label': 'dropped but used'}])
+        self.env['ir.model.data'].create([{'module': ingest._INGEST_MODULE, 'name': f'network_dropped_{row.id}', 'model': row._name, 'res_id': row.id, 'noupdate': True} for row in rows])
+        user = self.env['tvbo.simulation_experiment'].with_user(self.env.ref('base.user_admin')).sudo().create({'record_id': 4242, 'label': 'theirs', 'network': rows[1].id})
         ingest.seed_database(self.env)
-        self.assertEqual(axes.mapped('parameter'), expected)
+        self.assertEqual((rows.exists(), user.network), (rows[1], rows[1]))
+
+    def test_code_of_tvbo_is_named_where_the_library_names_it(self):
+        named = self.env['tvbo.callable'].search([('module', '=like', 'tvbo.%')], limit=1)
+        self.env['tvbo.callable'].with_user(self.env.ref('base.user_admin')).sudo().create({'name': named.name, 'module': 'tvbo.run'})
+        saved, own = self.env['tvbo.callable'].create([{'name': named.name, 'module': 'tvbo.moved.away'}, {'name': 'mine', 'module': 'tvbo.moved.away'}])
+        ingest._readdress_code(self.env)
+        self.assertEqual((saved.module, own.module), (named.module, 'tvbo.moved.away'))
 
 
 @tagged('post_install', '-at_install')
